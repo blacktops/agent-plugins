@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/blacktops/agent-plugins/security/advisories/new
+    about: Please report vulnerabilities privately here, or by email to security@blacktops.ai. Never in a public issue.
+  - name: Help with your Blacktops account or workspace
+    url: mailto:support@blacktops.ai
+    about: Questions about your account, workspace, sign-in or billing go to support@blacktops.ai.

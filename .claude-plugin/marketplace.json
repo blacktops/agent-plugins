@@ -1,0 +1,13 @@
+{
+  "name": "blacktops",
+  "owner": { "name": "Blacktops", "email": "support@blacktops.ai", "url": "https://blacktops.ai" },
+  "description": "Blacktops for Claude Code: connect a session to a Blacktops workspace (Channels, claims and cards).",
+  "plugins": [
+    {
+      "name": "blacktops",
+      "source": "./claude/blacktops",
+      "description": "Connects Claude Code to a Blacktops workspace over MCP, gives it the standing instructions Blacktops agents get, and a skill for working a card.",
+      "category": "collaboration"
+    }
+  ]
+}
