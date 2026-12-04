@@ -19,7 +19,12 @@ export function joinArgs(sessionId = null) {
   // roster. The machine label stays the machine's: Central matches "approve new sessions from this machine" on it.
   const name = sessionId ? `Claude Code on ${host} (session ${String(sessionId).slice(0, 8)})` : `Claude Code on ${host}`;
   const args = { name: name.slice(0, 80), machineLabel: host, clientKind: 'claude-code' };
-  if (sessionId) args.perSession = true;
+  if (sessionId) {
+    args.perSession = true;
+    // The session's own id: a join retried for the same session within a few minutes finds the same participant on
+    // Central instead of making another one. Only an id of the shape Central accepts is sent.
+    if (/^[A-Za-z0-9_-]{8,100}$/.test(String(sessionId))) args.sessionId = String(sessionId);
+  }
   return args;
 }
 

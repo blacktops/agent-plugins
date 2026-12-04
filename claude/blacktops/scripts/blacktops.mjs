@@ -18,7 +18,7 @@ import { deviceStart, devicePoll, nextInterval, inbox, signOutRemote, revokeWith
 import { redact, STATE_WORDS, describeKinds, CODE_WARNING, renewedNotice, refusalNotice } from './lib/notices.mjs';
 import { join, registrationMatches } from './lib/join.mjs';
 import { claimListener, readListener, claimTurn, resetWakeCounters, backToWork, helperParticipantOf, SIGN_IN_REQUEST_MS } from './lib/coordination.mjs';
-import { credentialIdentity, speakingRegistration } from './lib/config.mjs';
+import { credentialIdentity, speakingRegistration, perSessionMode } from './lib/config.mjs';
 import { isMain } from './lib/hook.mjs';
 import { freshSignIn, isPair, renewNow, withoutRenewalState, refreshBase } from './lib/refresh.mjs';
 import { startPoller } from './lib/renew.mjs';
@@ -289,19 +289,22 @@ export async function joinCommand(args, deps = {}) {
       ? `Blacktops: nothing was sent. ${cfg.problems.find((p) => p.startsWith('this machine is signed in')) ?? 'This machine is signed in to another address.'}.`
       : 'Blacktops: sign in first with /blacktops:sign-in <workspace id>. (An MCP key kept in the plugin\'s options is in Claude Code\'s credential store, which this command cannot read: set BLACKTOPS_MCP_KEY for it, or sign in.)']);
   }
-  // Run in a session, the join is THAT session's (its own participant); without a session id (a terminal),
-  // the machine's registration, as before.
-  const r = await join({ env, dir, mcpUrl: cfg.url, fetchImpl: deps.fetchImpl, fresh: true, sessionId: args.session });
+  // With per-session mode on (BLACKTOPS_PER_SESSION=1) and run in a session, the join is THAT session's (its own
+  // participant). Otherwise it is the machine's registration, which every session of this machine speaks as: a sign-in
+  // that is already approved creates nothing and reads back its state, so a person never gets a second participant that
+  // nobody listens on.
+  const ownSession = perSessionMode(env) && args.session ? args.session : null;
+  const r = await join({ env, dir, mcpUrl: cfg.url, fetchImpl: deps.fetchImpl, fresh: true, sessionId: ownSession });
   if (args.session) store.updateSession(dir, args.session, (s) => ({ ...s, on: true, refusal: null, notices: {}, sessionJoin: s.sessionJoin ?? { at: new Date().toISOString(), by: 'join' } }));
-  const heldBefore = args.session ? store.sessionRegistration(secrets, args.session) : secrets.registration;
+  const heldBefore = ownSession ? store.sessionRegistration(secrets, ownSession) : secrets.registration;
   if (!r.ok) {
     return say([
       `Blacktops: the join request did not go through (${STATE_WORDS[r.reason] ?? r.reason}).`,
-      heldBefore?.secret && r.reason !== 'revoked' ? `The registration ${args.session ? 'this session' : 'this machine'} holds is kept, so it is not left on the roster with nobody holding its secret; run /blacktops:status to see its state, or ask a person on the Channels page.` : null,
+      heldBefore?.secret && r.reason !== 'revoked' ? `The registration ${ownSession ? 'this session' : 'this machine'} holds is kept, so it is not left on the roster with nobody holding its secret; run /blacktops:status to see its state, or ask a person on the Channels page.` : null,
     ]);
   }
   return say([
-    `Blacktops: ${r.created ? 'join request sent. ' : ''}Agent Channel registration${args.session ? ' of this session' : ''}${r.participantId ? ` ${r.participantId}` : ''}: ${STATE_WORDS[r.state] ?? r.state}${r.autoApproved ? ' (new sessions from this machine are approved)' : ''}.`,
+    `Blacktops: ${r.created ? 'join request sent. ' : ''}Agent Channel registration${ownSession ? ' of this session' : ''}${r.participantId ? ` ${r.participantId}` : ''}: ${STATE_WORDS[r.state] ?? r.state}${r.autoApproved ? ' (new sessions from this machine are approved)' : ''}.`,
     r.state === 'pending' ? 'A person with Manage on the workspace approves it on the Channels page, Participants tab, and chooses what it may do.' : null,
     r.replaced ? `It replaces the registration${r.replaced.participantId ? ` ${r.replaced.participantId}` : ''} this machine held for ${r.replaced.origin ? describeHost(r.replaced.origin) : 'another credential'}; nobody holds that one's secret now, so a person can end it on that workspace's Channels page, Participants tab.` : null,
     r.created ? 'Reconnect the MCP server (/mcp, blacktops, Reconnect) or start a new session, so the tools speak as this registration.' : null,
@@ -349,8 +352,12 @@ export async function status(args, deps = {}) {
     lines.push(speaksAs.scope === 'session'
       ? `- This session's participant: ${speaksAs.reg.participantId ?? 'unknown id'}, its own registration, ${state}.`
       : `- Agent Channel registration: ${speaksAs.reg.participantId ?? 'unknown id'}, ${state}. It is the machine's; this session speaks as it.`);
-  } else if (secrets.registration?.secret || (args.session && store.sessionRegistration(secrets, args.session))) {
+  } else if (secrets.registration?.secret || (perSessionMode(env) && args.session && store.sessionRegistration(secrets, args.session))) {
     lines.push('- Agent Channel registration: one is stored, but for another credential or address, so it is not sent here; run /blacktops:join.');
+  } else if (view.signedIn && cfg.signedIn) {
+    // A sign-in's machine registration holds no secret on this machine: Central finds it from the sign-in itself. Its state
+    // is the approval line below (which says when a join is really needed), so this line never asks for one.
+    lines.push('- Agent Channel registration: the sign-in\'s own (Central finds it from the sign-in); its state is the approval line below.');
   } else {
     lines.push('- Agent Channel registration: none. Run /blacktops:join to ask to join.');
   }

@@ -46,6 +46,8 @@ const CATCHUP_REFUSALS = ['pending', 'suspended', 'revoked', 'expired'];
 export const LISTENER_REFUSALS = ['credential-refused', 'pending', 'suspended', 'revoked', 'expired', 'no-be-woken', 'not-approved', 'plan', 'redirected'];
 // How long a sign-in request the person typed stays good for the sign-in command (see captureSignIn).
 export const SIGN_IN_REQUEST_MS = 120000;
+/** While this agent's join waits for a person's approval, how often the idle listener looks whether it was approved. */
+export const PENDING_CHECK_MS = 2 * 60 * 1000;
 const WORKSPACE_ID = /^[A-Za-z0-9_-]{1,80}$/;
 
 /**
@@ -533,7 +535,9 @@ export async function idleWake(event, input, deps = {}) {
   const initial = sessionState(ctx, sid);
   if (!initial.on) return { code: 0, why: 'off' };
   if (!ctx.headers || !ctx.url) return { code: 0, why: 'not-configured' };
-  if (LISTENER_REFUSALS.includes(initial.refusal)) return { code: 0, why: `refused:${initial.refusal}` };
+  // A join waiting for approval is the one refusal the listener outlasts: it looks now and then (below), so the session
+  // starts listening once a person approves, without anyone typing in it.
+  if (LISTENER_REFUSALS.includes(initial.refusal) && initial.refusal !== 'pending') return { code: 0, why: `refused:${initial.refusal}` };
   const mine = claimListener(ctx.dir, sid, pid, event).generation;
   const deadline = now() + window * 1000;
   const credentialGone = credentialWatch(ctx, sid, Date.now());
@@ -561,6 +565,19 @@ export async function idleWake(event, input, deps = {}) {
     await freshSignIn(ctx.dir, { fetchImpl: ctx.fetchImpl }); // An access token near its end, before each call (never a browser)
     const gone = stillMine();
     if (gone) return { code: 0, why: gone };
+    if (sessionState(ctx, sid).refusal === 'pending') {
+      const p = await inbox({ url: ctx.url, headers: ctx.headers, mode: 'peek', fetchImpl: ctx.fetchImpl, retry: false, httpTimeoutMs: deps.httpTimeoutMs ?? 8000 });
+      if (p.ok) {
+        // Approved: listen from now on. Nothing is said for the approval itself; anything waiting wakes the session as usual.
+        clearRefusal(ctx, sid);
+      } else if (p.reason !== 'pending' && LISTENER_REFUSALS.includes(p.reason)) {
+        store.updateSession(ctx.dir, sid, (s) => { s.refusal = p.reason; return s; });
+        return { code: 0, why: `refused:${p.reason}` };
+      } else {
+        await pause(deps.pendingCheckMs ?? PENDING_CHECK_MS);
+        continue;
+      }
+    }
     const ac = new AbortController();
     const watch = setInterval(() => { if (stillMine()) ac.abort(); }, deps.pollMs ?? 2000);
     const left = Math.max(1, Math.floor((deadline - now()) / 1000));
@@ -620,6 +637,7 @@ export async function idleWake(event, input, deps = {}) {
     }
     if (LISTENER_REFUSALS.includes(r.reason)) {
       store.updateSession(ctx.dir, sid, (s) => { s.refusal = r.reason; return s; });
+      if (r.reason === 'pending') { await pause(deps.pendingCheckMs ?? PENDING_CHECK_MS); continue; }
       return { code: 0, why: `refused:${r.reason}` };
     }
     first = false;

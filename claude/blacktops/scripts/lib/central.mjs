@@ -328,7 +328,7 @@ export async function mcpCallTool({ url, headers, tool, args = {}, fetchImpl = g
     } finally { clearTimeout(timer); }
   };
   const init = await send({ jsonrpc: '2.0', id: nextId++, method: 'initialize',
-    params: { protocolVersion: version, capabilities: {}, clientInfo: { name: 'blacktops-claude-code-plugin', version: '0.6.0' } } }, true);
+    params: { protocolVersion: version, capabilities: {}, clientInfo: { name: 'blacktops-claude-code-plugin', version: '0.6.1' } } }, true);
   if (!init.reply?.result) return { ok: false, status: init.status, reason: init.status ? refusalReason(init.status, null) : 'unreachable' };
   version = init.reply.result.protocolVersion || version;
   await send({ jsonrpc: '2.0', method: 'notifications/initialized' }, false);
