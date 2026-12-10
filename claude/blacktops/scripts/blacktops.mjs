@@ -14,7 +14,6 @@
 // The sign-in does not keep this command waiting: it starts a small background process that polls Central and stores
 // the credential when the person confirms, then asks to join. `/bt status` says how far it got.
 import { spawn } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 import { readConfig, apiBase, inboxUrl, signOutUrl, credentialHeaders, describeHost, keyFrom, originOf, addressProblem, sameOrigin, signInFor, registrationBelongs, REGISTRATION_HEADER } from './lib/config.mjs';
 import { deviceStart, devicePoll, nextInterval, inbox, signOutRemote, revokeWithRefreshToken, mcpCallTool, count, isoOrNull } from './lib/central.mjs';
 import { redact, STATE_WORDS, describeKinds, CODE_WARNING, renewedNotice, refusalNotice } from './lib/notices.mjs';
@@ -405,13 +404,13 @@ export async function status(args, deps = {}) {
 
 /** The commands, in the order a person meets them. `help` prints this list. */
 export const COMMAND_HELP = [
-  ['sign-in <workspace id>', 'Sign this machine in (a code to confirm in your browser) and ask to join the Agent Channel. On a live sign-in, confirm this agent again.'],
+  ['sign-in <workspace id> (or login)', 'Sign this machine in (a code to confirm in your browser) and ask to join the Agent Channel. On a live sign-in, confirm this agent again.'],
   ['join', 'Ask to join the Agent Channel (after signing in, or with an MCP key), or ask again after an approval ended.'],
   ['status', 'Where this machine and session stand: address, sign-in or key, approval and permissions, inbox, idle listener.'],
   ['on', 'Turn coordination on for this session: inbox notices and the idle wake.'],
   ['off', 'Turn coordination off for this session: no hook makes a network call. The MCP tools still work.'],
   ['back', 'Back after being away: coordination on, the idle wake re-armed, then catch up on what was missed.'],
-  ['sign-out', 'Stop every listener on this machine, end the sign-in on Blacktops, then delete it here.'],
+  ['sign-out (or logout)', 'Stop every listener on this machine, end the sign-in on Blacktops, then delete it here.'],
   ['review', 'Review code with the workspace\'s reviewers: choose what (a pull request, your uncommitted changes, recent commits) and who.'],
   ['claims', 'Who holds which claim in this workspace (yours first), and who waits.'],
   ['run [<card id> | <run id>]', 'A card\'s runs and their state; offers to follow a run live until it ends.'],
@@ -459,10 +458,10 @@ export function help(args, deps = {}, before = null) {
 }
 
 /** Why `run` showed the help instead of a command: no record from the prompt hook means the hook did not run. */
-const HOOK_DID_NOT_RUN =
-  'Blacktops: no command reached the plugin, so here is the help. If you typed a command after /bt, the plugin\'s prompt hook did not run: ' +
-  'hooks are turned off in Claude Code\'s settings, or Node.js 20 or later is missing. Without hooks, run ' +
-  '`node <plugin folder>/scripts/blacktops.mjs <command> --data <plugin data folder>` in a terminal.';
+export const HOOK_DID_NOT_RUN =
+  'Blacktops: the prompt hook did not run. The plugin could not read what you typed after /bt (hooks are turned off in ' +
+  'Claude Code\'s settings, or Node.js 20 or later is missing). Claude can still do status, sign-in to renew, sign-out, help, ' +
+  'review, claims, run and task (without following live); on, off, back and join need the hooks.';
 
 /**
  * `run`: the command the person typed after /bt (or /blacktops), as the prompt hook recorded it in this session within
@@ -508,11 +507,8 @@ export function agentCommand(args, req, deps = {}) {
   const cfg = readConfig(env, store.readSecrets(dir));
   const lines = [`Blacktops: ${req.command}${target ? ` ${target}` : ''}. The command ran; the agent now does the "${req.command}" part of the skill with the Blacktops tools.`];
   if (!cfg.url) lines.push('The MCP address is not set, so the Blacktops tools cannot answer: run /bt help for the next step.');
-  if (dir && args.session && target && (req.command === 'run' || req.command === 'task')) {
-    // The one command that follows it live, with this plugin's own paths and no id (watch reads the id kept above).
-    const script = fileURLToPath(import.meta.url).replace(/\\/g, '/');
-    lines.push(`To follow it live: node "${script}" watch --data "${dir.replace(/\\/g, '/')}"`);
-  }
+  // Following live is the skill's fixed watch command; it holds no id (watch reads the one kept above).
+  if (dir && args.session && target && (req.command === 'run' || req.command === 'task')) lines.push('To follow it live: the watch command, which the skill names.');
   return say(lines);
 }
 

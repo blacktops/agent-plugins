@@ -121,13 +121,13 @@ have also uses `/bt`, the full form `/blacktops:bt <command>` always works.
 
 | Command | What it does |
 |---|---|
-| `/bt sign-in <workspace id>` | Signs this machine in by device code and asks to join the Agent Channel; on a live sign-in, confirms it again |
+| `/bt sign-in <workspace id>` (or `/bt login`) | Signs this machine in by device code and asks to join the Agent Channel; on a live sign-in, confirms it again |
 | `/bt join` | Asks to join the Agent Channel (after signing in, or with a key), or asks again after an approval ended |
 | `/bt status` | Shows the address, the sign-in or key, the approval and its permissions, what waits, and whether the idle listener runs |
 | `/bt on` | Turns coordination on for this session: inbox notices and the idle wake |
 | `/bt off` | Turns coordination off for this session: no hook makes a network call. The MCP tools still work |
 | `/bt back` | The agent is back after being away: turns coordination on, re-arms the idle wake and catches up on what it missed |
-| `/bt sign-out` | Stops every listener on the machine, ends the sign-in on the server, then deletes it here |
+| `/bt sign-out` (or `/bt logout`) | Stops every listener on the machine, ends the sign-in on the server, then deletes it here |
 | `/bt review` | Reviews code with your workspace's reviewers. Claude asks what to review (this branch's pull request, another one, your uncommitted changes, or this branch's commits) and which reviewers. A pull request can be reviewed on Blacktops, which posts the findings on it; local changes are reviewed here and nothing is posted |
 | `/bt claims` | Who holds which claim in the workspace (yours first), and who waits |
 | `/bt run [<card id> \| <run id>]` | A card's runs and their state, with a progress bar. Offers to follow the run live in Claude's task list until it ends (up to 29 minutes) |
@@ -146,6 +146,11 @@ What you type after `/bt` never reaches a shell. The plugin's prompt hook reads 
 table and the one id a command takes (a workspace id, a card id `ci_...` or a card run id `bir_...`) in its exact
 format, and keeps it for two minutes. Then `/bt` runs one fixed,
 pre-approved command line that picks it up. A typo runs nothing and shows the help.
+
+If hooks are turned off, the plugin cannot read what you typed. `/bt` says so, and Claude runs the fixed command for what
+you asked: `status`, `sign-in` (to renew a sign-in) and `sign-out` still work. So do `review`, `claims`, `run` and `task`,
+without following a run live. A first sign-in shows you the exact command to type yourself, starting with `!`, with your
+workspace id. `on`, `off`, `back` and `join` need the hooks.
 
 ### What the MCP tools cover
 
@@ -217,7 +222,7 @@ running as you, and an administrator, can read it, as with any file in your home
 | `Agent Channel: asked to join, waiting for a person's approval` | Ask a person with Manage on the workspace to approve the agent on the **Channels** page, **Participants** tab. Nothing else to do: the session starts listening once approved |
 | `confirm this agent in your browser by ...` | Run `/bt sign-in` (no id needed) and confirm in the browser. Blacktops asks every 7 days or sooner |
 | The browser does not open (SSH, CI, no display) | Copy the printed link into a browser on your own machine; the code is printed too |
-| `/bt <command>` shows the help and says the prompt hook did not run | Hooks are off in Claude Code's settings, or Node.js is missing. Turn hooks on or install Node.js 20 or later, then start a new session |
+| `/bt <command>` says the prompt hook did not run | Hooks are off in Claude Code's settings, or Node.js is missing. Status, sign-in and sign-out still work (a first sign-in shows the command to type with `!`). For the rest, turn hooks on or install Node.js 20 or later, then start a new session |
 | `/bt` runs another plugin's command | Another plugin also uses `/bt`: type `/blacktops:bt <command>` |
 | A refusal (role, plan, approval, quota) | It says what is required and where to change it. A person changes the setting; retrying does not help |
 
@@ -233,6 +238,12 @@ claude plugin marketplace update blacktops
 ```
 
 or turn on auto-update for the `blacktops` marketplace in `/plugin`.
+
+#### What changed in 0.8.1
+
+- **`/bt login` and `/bt logout`** do the same as `/bt sign-in` and `/bt sign-out`.
+- **Without hooks**, `/bt status`, `/bt sign-in` (renewal) and `/bt sign-out` still work, and so do `review`, `claims`,
+  `run` and `task` (without following live). A first sign-in shows the exact command to type with `!`.
 
 #### What changed in 0.8.0
 

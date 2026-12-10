@@ -135,6 +135,8 @@ function sameCredential(a, b) {
 
 /** The commands `/bt <command>` (and `/blacktops <command>`) run. `help` is also what `/bt` alone runs. */
 export const COMMANDS = ['sign-in', 'join', 'status', 'on', 'off', 'back', 'sign-out', 'review', 'claims', 'run', 'task', 'help'];
+/** Other names a person may type for a command: login is sign-in, logout is sign-out. */
+export const ALIASES = { login: 'sign-in', logout: 'sign-out' };
 /** A card id and a card run id, in their exact formats: the only things `/bt run` and `/bt task` take. */
 export const CARD_ID = /^ci_[A-Za-z0-9_-]{1,80}$/;
 export const RUN_ID = /^bir_[A-Za-z0-9_-]{1,80}$/;
@@ -156,7 +158,8 @@ export function captureCommand(input, deps = {}) {
   const m = /^\s*\/(?:blacktops:)?(?:bt|blacktops)(?:[ \t]+([^\r\n]*?))?[ \t]*$/.exec(String(input?.prompt ?? '').replace(/\s+$/, ''));
   if (!m || !dir || !store.sessionFile(dir, sid)) return null;
   const words = (m[1] ?? '').split(/[ \t]+/).filter(Boolean).map((w) => w.replace(/^(["'])(.*)\1$/, '$2'));
-  const word = (words[0] ?? 'help').toLowerCase();
+  const typed = (words[0] ?? 'help').toLowerCase();
+  const word = ALIASES[typed] ?? typed;
   const command = COMMANDS.includes(word) ? word : null;
   let problem = command ? null : 'unknown';
   if (command && words.length > (ARGUMENT[command] ? 2 : 1)) problem = 'extra';

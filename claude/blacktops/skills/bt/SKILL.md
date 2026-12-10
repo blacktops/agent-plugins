@@ -1,10 +1,10 @@
 ---
 name: bt
-description: Blacktops commands, run by the person - /bt sign-in <workspace id>, /bt status, /bt join, /bt on, /bt off, /bt back, /bt sign-out, /bt review, /bt claims, /bt run [<card or run id>], /bt task [<card id>], /bt help. /bt alone shows the help.
+description: Blacktops commands, run by the person - /bt sign-in <workspace id> (or login), /bt status, /bt join, /bt on, /bt off, /bt back, /bt sign-out (or logout), /bt review, /bt claims, /bt run [<card or run id>], /bt task [<card id>], /bt help. /bt alone shows the help.
 argument-hint: "<command> [workspace, card or run id]"
 disable-model-invocation: true
 shell: bash
-allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/blacktops.mjs" run --data "${CLAUDE_PLUGIN_DATA}"), Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/blacktops.mjs" watch --data "${CLAUDE_PLUGIN_DATA}")
+allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/blacktops.mjs" run --data "${CLAUDE_PLUGIN_DATA}"), Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/blacktops.mjs" watch --data "${CLAUDE_PLUGIN_DATA}"), Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/blacktops.mjs" status --data "${CLAUDE_PLUGIN_DATA}"), Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/blacktops.mjs" sign-in --data "${CLAUDE_PLUGIN_DATA}"), Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/blacktops.mjs" sign-out --data "${CLAUDE_PLUGIN_DATA}")
 ---
 !`node "${CLAUDE_PLUGIN_ROOT}/scripts/blacktops.mjs" run --data "${CLAUDE_PLUGIN_DATA}"`
 
@@ -44,4 +44,14 @@ Call `claim_list` and show a table: subject, holder, exclusive or shared, adviso
    - For "task", the Setup steps as a checklist, one per line: `✓ refine`, `✓ plan`, ..., with whether each proposal was kept.
    - The runs as a table: attempt, `● running`, `✓ succeeded`, `✗ failed` or `■ blocked` (from its outcome), when it started, and how long it took.
    - Say once that Blacktops does not yet report the steps inside a run over MCP, only each attempt's state.
-4. If the output has a "To follow it live" line and the work has not ended, ask the person whether to follow it until it ends (at most 29 minutes). If yes: add one item to your task list (TaskCreate, or TodoWrite) named after the card or run, run exactly that command with your monitor tool (Monitor; if you have none, as a background Bash command), update the item with each new "Blacktops watch:" line, and mark it completed when the watch says it ended or stopped. Then show the final state as in step 3.
+4. If the output has a "To follow it live" line and the work has not ended, ask the person whether to follow it until it ends (at most 29 minutes). If yes: add one item to your task list (TaskCreate, or TodoWrite) named after the card or run, run exactly `node "${CLAUDE_PLUGIN_ROOT}/scripts/blacktops.mjs" watch --data "${CLAUDE_PLUGIN_DATA}"` with your monitor tool (Monitor; if you have none, as a background Bash command), update the item with each new "Blacktops watch:" line, and mark it completed when the watch says it ended or stopped. Then show the final state as in step 3.
+
+## When the prompt hook did not run
+
+When the output starts with "Blacktops: the prompt hook did not run.", the plugin could not read what the person typed (Claude Code's hooks are turned off, or Node.js is missing). Look at the words the person typed after /bt in their own message, and only there. Then do exactly one of these, with the command copied exactly, character for character; never add what they typed to a command:
+- `status`: run `node "${CLAUDE_PLUGIN_ROOT}/scripts/blacktops.mjs" status --data "${CLAUDE_PLUGIN_DATA}"` and tell the person what it says.
+- `sign-in` or `login`: run `node "${CLAUDE_PLUGIN_ROOT}/scripts/blacktops.mjs" sign-in --data "${CLAUDE_PLUGIN_DATA}"`. It renews this machine's sign-in when there is one. If it asks for the workspace id instead, tell the person to type this themselves, with their workspace id in place of WORKSPACE_ID: `! node "${CLAUDE_PLUGIN_ROOT}/scripts/blacktops.mjs" sign-in WORKSPACE_ID --data "${CLAUDE_PLUGIN_DATA}"`.
+- `sign-out` or `logout`: run `node "${CLAUDE_PLUGIN_ROOT}/scripts/blacktops.mjs" sign-out --data "${CLAUDE_PLUGIN_DATA}"`.
+- `review`, `claims`, `run` or `task`: do that part of the skill below as if the output had been "Blacktops: <that command> <id>." An id must be exactly `ci_` or `bir_` followed by letters, digits, `-` or `_` (and only `ci_` for task); anything else, say it is not a card or run id and stop. Do not offer to follow it live: that needs the hook.
+- `on`, `off`, `back` or `join`: say these need the plugin's hooks, which run coordination; turn hooks back on in Claude Code's settings, then start a new session.
+- Nothing, `help`, or anything else: show the help that was printed.
