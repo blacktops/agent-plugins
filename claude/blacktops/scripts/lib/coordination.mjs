@@ -43,7 +43,7 @@ export const TURN_TIMER_MAX_MS = 8 * 3600 * 1000;
 export const CATCHUP_TIMEOUT_MS = 4000;
 export const SESSION_JOIN_TIMEOUT_MS = 4000;
 const CATCHUP_REFUSALS = ['pending', 'suspended', 'revoked', 'expired'];
-export const LISTENER_REFUSALS = ['credential-refused', 'pending', 'suspended', 'revoked', 'expired', 'no-be-woken', 'not-approved', 'plan', 'redirected'];
+export const LISTENER_REFUSALS = ['credential-refused', 'access-changed', 'pending', 'suspended', 'revoked', 'expired', 'no-be-woken', 'not-approved', 'plan', 'redirected'];
 // How long a command the person typed stays good for the skill's command (see captureCommand).
 export const SIGN_IN_REQUEST_MS = 120000;
 /** While this agent's join waits for a person's approval, how often the idle listener looks whether it was approved. */

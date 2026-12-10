@@ -27,6 +27,9 @@ export function cleanKinds(kinds) {
  */
 export function refusalReason(status, body) {
   if (isRedirect(status)) return 'redirected';
+  // The sign-in matched, but its person's access to the workspace changed since it was made: sign in again (a refresh
+  // would not help, and is not tried).
+  if (status === 401 && body?.error?.code === 'access_changed') return 'access-changed';
   if (status === 401) return 'credential-refused';
   if (status === 402) return 'plan';
   if (status === 429) return 'rate-limited';
@@ -169,7 +172,8 @@ export function unavailableWait(r) {
  * with new tokens. A refused refresh token answers `invalid_grant`: the sign-in has ended.
  */
 export async function deviceStart({ apiBase, workspaceId, machineLabel, refreshToken = null, fetchImpl = globalThis.fetch }) {
-  const body = { workspace_id: workspaceId, client_kind: 'claude-code', machine_label: machineLabel };
+  // No workspace id: the person chooses the workspace when confirming in the browser.
+  const body = workspaceId ? { workspace_id: workspaceId, client_kind: 'claude-code', machine_label: machineLabel } : { client_kind: 'claude-code', machine_label: machineLabel };
   if (refreshToken) { body.renew = true; body.refresh_token = refreshToken; }
   const r = await postJson(fetchImpl, `${apiBase}/api/auth/device/code`, body, {}, 10000);
   const j = r.json || {};
@@ -256,7 +260,8 @@ export const REFRESH_TIMEOUT_MS = 20000;
  * Exchanges a refresh token for a new pair: { state: 'done', token } (store it, never print it), 'replaced'
  * (with retryAfter), 'reauthorize' (the person must confirm the sign-in again in the browser; the
  * refresh token is NOT consumed by that refusal and proves possession for the renewal; with reauthorizeBy), 'invalid'
- * (Central refused it: the sign-in has ended; `reused` when this very request ended it because the token was used twice),
+ * (Central refused it: the sign-in has ended; `reused` when this very request ended it because the token was used twice,
+ * `accessLost` when it ended it because its person's access changed),
  * 'unavailable' (Central briefly could not decide; nothing consumed, ask again after retryAfter
  * seconds) or 'error' (no answer, a redirect, a 5xx or 429: try again later).
  */
@@ -271,7 +276,8 @@ export async function deviceRefresh({ apiBase, refreshToken, fetchImpl = globalT
     return { state: 'replaced', retryAfter: Math.min(Math.max(Number.parseInt(j.retry_after, 10) || 30, 1), 60) };
   }
   if (r.status === 400 && j.error === 'invalid_grant' && j.error_reason === 'reauthorize_required') return { state: 'reauthorize', reauthorizeBy: isoOrNull(j.reauthorize_by) };
-  if (r.status === 400 && (j.error === 'invalid_grant' || j.error === 'unsupported_grant_type')) return { state: 'invalid', reused: j.error_reason === 'reused' };
+  // `access_lost` when this very request ended the sign-in because its person's access changed.
+  if (r.status === 400 && (j.error === 'invalid_grant' || j.error === 'unsupported_grant_type')) return { state: 'invalid', reused: j.error_reason === 'reused', accessLost: j.error_reason === 'access_lost' };
   const wait = unavailableWait(r);
   if (wait !== null) return { state: 'unavailable', retryAfter: wait };
   return { state: 'error', status: r.status };
@@ -320,7 +326,12 @@ export async function mcpCallTool({ url, headers, tool, args = {}, fetchImpl = g
       const sid = res.headers.get('mcp-session-id');
       if (sid) sessionId = sid;
       const text = await res.text();
-      if (!res.ok && res.status !== 202) return { status: res.status, reply: null };
+      if (!res.ok && res.status !== 202) {
+        // A refusal's JSON body is read only for its code (refusalReason); its text is never passed on.
+        let body = null;
+        if (text && text.length <= 64 * 1024) { try { body = JSON.parse(text); } catch { /* not JSON */ } }
+        return { status: res.status, reply: null, body };
+      }
       if (!expectReply) return { status: res.status, reply: null };
       return { status: res.status, reply: parseReply(text, res.headers.get('content-type'), message.id) };
     } catch {
@@ -329,7 +340,7 @@ export async function mcpCallTool({ url, headers, tool, args = {}, fetchImpl = g
   };
   const init = await send({ jsonrpc: '2.0', id: nextId++, method: 'initialize',
     params: { protocolVersion: version, capabilities: {}, clientInfo: { name: 'blacktops-claude-code-plugin', version: '0.7.0' } } }, true);
-  if (!init.reply?.result) return { ok: false, status: init.status, reason: init.status ? refusalReason(init.status, null) : 'unreachable' };
+  if (!init.reply?.result) return { ok: false, status: init.status, reason: init.status ? refusalReason(init.status, init.body) : 'unreachable' };
   version = init.reply.result.protocolVersion || version;
   await send({ jsonrpc: '2.0', method: 'notifications/initialized' }, false);
   const call = await send({ jsonrpc: '2.0', id: nextId++, method: 'tools/call', params: { name: tool, arguments: args } }, true);
@@ -339,7 +350,7 @@ export async function mcpCallTool({ url, headers, tool, args = {}, fetchImpl = g
     try { const d = await fetchImpl(url, { method: 'DELETE', headers: { ...headers, 'Mcp-Session-Id': sessionId }, redirect: 'manual', signal: ac.signal }); await d.body?.cancel?.(); } catch { /* best effort */ } finally { clearTimeout(timer); }
   }
   const result = call.reply?.result;
-  if (!result) return { ok: false, status: call.status, reason: call.status ? refusalReason(call.status, null) : 'unreachable' };
+  if (!result) return { ok: false, status: call.status, reason: call.status ? refusalReason(call.status, call.body) : 'unreachable' };
   const text = (result.content || []).filter((c) => c?.type === 'text').map((c) => c.text).join('\n');
   let json = result.structuredContent ?? null;
   if (!json) { try { json = JSON.parse(text); } catch { json = null; } }

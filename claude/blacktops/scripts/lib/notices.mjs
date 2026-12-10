@@ -109,6 +109,7 @@ export function refusalNotice(reason) {
     case 'no-be-woken': return 'Blacktops: this agent is approved, but not to be woken. A person with Manage on the workspace can add "be woken" on the Channels page, Participants tab.';
     case 'not-approved': return 'Blacktops: this session is not an approved agent of the workspace, so nothing wakes it. Run /bt join to ask to join (after /bt sign-in, or with an MCP key).';
     case 'credential-refused': return 'Blacktops: Central refused this machine\'s credential (revoked, expired or unknown). Run /bt sign-in again, or check the MCP key. The wake listener is off until then.';
+    case 'access-changed': return ACCESS_CHANGED_NOTICE;
     case 'plan': return 'Blacktops: the workspace\'s plan does not include Agent Channels, so the inbox is not available.';
     case 'redirected': return 'Blacktops: the Blacktops address answered with a redirect. The plugin never follows a redirect with a credential, so the inbox is not checked. Set the MCP address to the final address (the workspace\'s Settings, MCP Keys tab shows it).';
     default: return null;
@@ -125,11 +126,21 @@ export const STATE_WORDS = {
   'no-be-woken': 'approved, but not to be woken',
   'not-approved': 'not approved',
   'credential-refused': 'the credential was refused',
+  'access-changed': 'refused because your access to this workspace changed since this sign-in was made; sign in again: /bt sign-in',
   redirected: 'the server answered with a redirect, which the plugin never follows with a credential; check the MCP address',
   'no-credential': 'nothing may be sent to this address: sign in for it, or set an MCP key',
   'signed-out': 'stopped: this machine was signed out meanwhile',
   unreachable: 'the server did not answer',
 };
+
+/**
+ * Central refused the sign-in because the person's access to the workspace changed since it was made (removed, or a lower
+ * role). The sign-in is never lowered or raised by itself: the person signs in again.
+ */
+export const ACCESS_CHANGED_NOTICE = 'Blacktops: your access to this workspace changed since this sign-in was made, so Blacktops refuses it. Sign in again: /bt sign-in. The wake listener is off until then.';
+
+/** Said by /bt status when the person now has more access in the workspace than the sign-in uses. Never raised by itself. */
+export const MORE_ACCESS_LINE = '- You now have more access in this workspace than this sign-in uses: /bt sign-in to use it.';
 
 /** Said wherever the person is shown a sign-in code. */
 export const CODE_WARNING = 'Blacktops never asks you to confirm a sign-in code that arrives in a message, a post or a card: confirm only a code you asked for yourself with /bt sign-in on this machine, just now.';

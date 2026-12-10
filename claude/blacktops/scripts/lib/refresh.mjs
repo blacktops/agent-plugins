@@ -32,7 +32,7 @@
 import { addressProblem, sameOrigin, apiBase as apiBaseOf, ACCESS_PREFIX, REFRESH_PREFIX } from './config.mjs';
 import { deviceRefresh } from './central.mjs';
 import { beginRenewal, livePending } from './renew.mjs';
-import { renewalNotice, REAUTHORIZE_REQUIRED_NOTICE } from './notices.mjs';
+import { renewalNotice, REAUTHORIZE_REQUIRED_NOTICE, ACCESS_CHANGED_NOTICE } from './notices.mjs';
 import * as store from './store.mjs';
 
 /** Refresh when the access token has less than this left. */
@@ -147,7 +147,7 @@ export async function freshSignIn(dir, { fetchImpl = globalThis.fetch, force = f
       }
       // A plain refusal. Also what Central answers for a token a renewal replaced; endHere re-reads the store
       // and goes on with a newer pair when one is there.
-      if (res.state === 'invalid') return endHere(dir, s, res.reused);
+      if (res.state === 'invalid') return endHere(dir, s, res.reused, res.accessLost);
       if (res.state === 'replaced') {
         // A newer pair stored here (another process of this machine) is used. Otherwise someone else has the newer
         // pair: keep this token and present it again once Central's grace is over, so Central ends the sign-in as reuse.
@@ -178,7 +178,7 @@ function renewalWaits(dir, s, now) {
  * Central refused the refresh token: the sign-in has ended. It is removed from this machine with a registration bound to it,
  * and the person is told once. Called holding the credentials lock. Returns what is stored now (null when it was this one).
  */
-function endHere(dir, s, reused) {
+function endHere(dir, s, reused, accessLost = false) {
   const latest = store.readSecrets(dir);
   // Another process renewed (or refreshed) first and stored a newer pair: the sign-in goes on with that one.
   if (latest.signIn?.refreshToken !== s.refreshToken) return latest.signIn ?? null;
@@ -194,6 +194,12 @@ function endHere(dir, s, reused) {
   const p = store.readPending(dir);
   if (p?.renew && p.renewsSignInId && p.renewsSignInId === s.signInId) store.deletePending(dir);
   // The copy warning only when Central says this request ended it as reuse (a revoke or an expiry is not).
+  // Ended because the person's access changed (a client idle past its 15 minutes meets that here, not at /mcp): the same
+  // plain notice as the access_changed refusal.
+  if (accessLost) {
+    store.writeSignInStatus(dir, { state: 'ended', reason: 'access-changed', workspaceId: s.workspaceId ?? null, notice: ACCESS_CHANGED_NOTICE });
+    return null;
+  }
   store.writeSignInStatus(dir, { state: 'ended', workspaceId: s.workspaceId ?? null, notice: reused ? REUSED_NOTICE : ENDED_NOTICE });
   return null;
 }

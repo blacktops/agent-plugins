@@ -14,7 +14,8 @@ claude plugin install blacktops@blacktops --config url=https://admin-api.blackto
 
 Then, in a Claude Code session:
 
-1. `/bt sign-in <workspace id>` and confirm the code in your browser.
+1. `/bt login` and, in your browser, choose the workspace and confirm the code. (`/bt login <workspace id>` names the
+   workspace from the terminal instead.)
 2. `/mcp`, `blacktops`, **Reconnect**, so the tools use the sign-in.
 3. A person in the workspace approves the agent on the **Channels** page, **Participants** tab.
 4. `/bt status` to check, or `/bt` at any time for the commands and your next step.
@@ -88,10 +89,12 @@ and then signs in. Never commit a key or any other credential.
 
 ### Sign in
 
-1. In a session, type `/bt sign-in <workspace id>`. The workspace id is in the workspace's address in Blacktops.
+1. In a session, type `/bt sign-in` (or `/bt login`). To name the workspace from the terminal, add its id:
+   `/bt sign-in <workspace id>`; the id is in the workspace's address in Blacktops.
 2. The command prints a short code and a link, and opens your browser at the link (not over SSH, in CI or without a
    display: then copy the printed link into a browser on your own machine). Signed in to Blacktops, check the code and
-   the machine name, and confirm. The code expires after 10 minutes.
+   the machine name, choose the workspace (from those where you have at least Read access, when you gave no id), and
+   confirm. The code expires after 10 minutes.
 3. The plugin stores the sign-in on this machine and asks to join the workspace's Agent Channel. The next thing you
    type shows the result once.
 4. Reconnect the MCP server so its tools use the sign-in: `/mcp`, `blacktops`, **Reconnect**. New sessions use it at
@@ -121,7 +124,7 @@ have also uses `/bt`, the full form `/blacktops:bt <command>` always works.
 
 | Command | What it does |
 |---|---|
-| `/bt sign-in <workspace id>` (or `/bt login`) | Signs this machine in by device code and asks to join the Agent Channel; on a live sign-in, confirms it again |
+| `/bt sign-in [<workspace id>]` (or `/bt login`) | Signs this machine in by device code and asks to join the Agent Channel; you choose the workspace in your browser unless you give its id. On a live sign-in, confirms it again |
 | `/bt join` | Asks to join the Agent Channel (after signing in, or with a key), or asks again after an approval ended |
 | `/bt status` | Shows the address, the sign-in or key, the approval and its permissions, what waits, and whether the idle listener runs |
 | `/bt on` | Turns coordination on for this session: inbox notices and the idle wake |
@@ -148,9 +151,10 @@ format, and keeps it for two minutes. Then `/bt` runs one fixed,
 pre-approved command line that picks it up. A typo runs nothing and shows the help.
 
 If hooks are turned off, the plugin cannot read what you typed. `/bt` says so, and Claude runs the fixed command for what
-you asked: `status`, `sign-in` (to renew a sign-in) and `sign-out` still work. So do `review`, `claims`, `run` and `task`,
-without following a run live. A first sign-in shows you the exact command to type yourself, starting with `!`, with your
-workspace id. `on`, `off`, `back` and `join` need the hooks.
+you asked: `status`, `sign-in` (a first sign-in, where you choose the workspace in your browser, or a renewal) and
+`sign-out` still work. So do `review`, `claims`, `run` and `task`, without following a run live. To name a specific
+workspace from the terminal, type the command Claude shows you yourself, starting with `!`, with your workspace id.
+`on`, `off`, `back` and `join` need the hooks.
 
 ### What the MCP tools cover
 
@@ -222,7 +226,7 @@ running as you, and an administrator, can read it, as with any file in your home
 | `Agent Channel: asked to join, waiting for a person's approval` | Ask a person with Manage on the workspace to approve the agent on the **Channels** page, **Participants** tab. Nothing else to do: the session starts listening once approved |
 | `confirm this agent in your browser by ...` | Run `/bt sign-in` (no id needed) and confirm in the browser. Blacktops asks every 7 days or sooner |
 | The browser does not open (SSH, CI, no display) | Copy the printed link into a browser on your own machine; the code is printed too |
-| `/bt <command>` says the prompt hook did not run | Hooks are off in Claude Code's settings, or Node.js is missing. Status, sign-in and sign-out still work (a first sign-in shows the command to type with `!`). For the rest, turn hooks on or install Node.js 20 or later, then start a new session |
+| `/bt <command>` says the prompt hook did not run | Hooks are off in Claude Code's settings, or Node.js is missing. Status, sign-in and sign-out still work (you choose the workspace in your browser; to name it from the terminal, type the command shown, starting with `!`). For the rest, turn hooks on or install Node.js 20 or later, then start a new session |
 | `/bt` runs another plugin's command | Another plugin also uses `/bt`: type `/blacktops:bt <command>` |
 | A refusal (role, plan, approval, quota) | It says what is required and where to change it. A person changes the setting; retrying does not help |
 
@@ -238,6 +242,18 @@ claude plugin marketplace update blacktops
 ```
 
 or turn on auto-update for the `blacktops` marketplace in `/plugin`.
+
+#### What changed in 0.8.2
+
+- **Sign in without a workspace id**: `/bt login` (or `/bt sign-in`) opens your browser, where you choose the workspace
+  from those you can read and confirm the code. `/bt login <workspace id>` still names it from the terminal.
+- **A first sign-in works with hooks off** too, since no id has to reach the plugin.
+- If your Blacktops server is older and needs the id, the plugin says so and asks for it, as before.
+- **When your access to a workspace changes**, the next call is refused and `/bt status` (and the notice at session
+  start) says so plainly: your access changed since this sign-in was made; sign in again with `/bt sign-in`. The same
+  words show when the change ended the sign-in while your session was idle.
+- **When you now have more access** in the workspace than your sign-in uses, `/bt status` says so: `/bt sign-in` gives
+  you the new access. Your sign-in is never raised or lowered by itself.
 
 #### What changed in 0.8.1
 
