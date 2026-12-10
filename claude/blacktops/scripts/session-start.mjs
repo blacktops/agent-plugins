@@ -14,7 +14,7 @@ import * as store from './lib/store.mjs';
 
 export const SETUP_HINT =
   'Set the address with `claude plugin configure blacktops@blacktops` (or the environment variable BLACKTOPS_MCP_URL), ' +
-  'then sign in with /blacktops:sign-in <workspace id>, or give an MCP key (the plugin option, or BLACKTOPS_MCP_KEY).';
+  'then sign in with /bt sign-in <workspace id>, or give an MCP key (the plugin option, or BLACKTOPS_MCP_KEY).';
 
 /** Returns { code, stdout, stderr } for the given environment, Node version and stored secrets. Pure, for tests. */
 export function evaluate(env, nodeVersion, secrets = {}) {

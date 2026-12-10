@@ -25,7 +25,7 @@
 //   its refresh token are KEPT (the token proves possession for the renewal). A refresh runs in processes with nobody at
 //   the keyboard (the MCP headers helper, the idle listener, the Stop check), so it never starts a renewal and never opens a
 //   browser: it records that one is due and leaves a notice for the next prompt. The browser opens only on a person's own
-//   action: /blacktops:sign-in (renewNow), or the prompt hook when the person submits a prompt (renewIfDue), at most once
+//   action: /bt sign-in (renewNow), or the prompt hook when the person submits a prompt (renewIfDue), at most once
 //   per renewal code and at most one automatic renewal per AUTO_RENEWAL_GAP_MS. The refresh token is presented again at
 //   most every REAUTHORIZE_RECHECK_MS meanwhile. Every successful refresh keeps `reauthorize_by` as `reauthorizeBy`, so
 //   the hooks can ask the person a day ahead.
@@ -54,9 +54,9 @@ export function withoutRenewalState(signIn) {
   return out;
 }
 
-export const ENDED_NOTICE = 'Blacktops: the sign-in on this machine has ended (it was signed out or revoked, or its person no longer has the access it was given), so nothing more is sent with it. Run /blacktops:sign-in <workspace id> to sign in again.';
+export const ENDED_NOTICE = 'Blacktops: the sign-in on this machine has ended (it was signed out or revoked, or its person no longer has the access it was given), so nothing more is sent with it. Run /bt sign-in <workspace id> to sign in again.';
 /** Said instead when the sign-in ended after this machine was told its refresh token had been replaced. */
-export const REUSED_NOTICE = 'Blacktops: the sign-in on this machine was ended because its refresh token was also used somewhere else (a copy of this machine\'s Blacktops credentials, or a refresh whose answer was lost). Nothing more is sent with it. If you did not expect this, check who can read this machine\'s plugin data. Run /blacktops:sign-in <workspace id> to sign in again.';
+export const REUSED_NOTICE = 'Blacktops: the sign-in on this machine was ended because its refresh token was also used somewhere else (a copy of this machine\'s Blacktops credentials, or a refresh whose answer was lost). Nothing more is sent with it. If you did not expect this, check who can read this machine\'s plugin data. Run /bt sign-in <workspace id> to sign in again.';
 
 /** Whether a stored sign-in is an access and refresh pair rather than a legacy credential. */
 export function isPair(signIn) {
@@ -245,7 +245,7 @@ export async function renewIfDue(dir, deps = {}) {
 }
 
 /**
- * Starts the renewal of the stored sign-in now (the person ran /blacktops:sign-in on a live sign-in), holding
+ * Starts the renewal of the stored sign-in now (the person ran /bt sign-in on a live sign-in), holding
  * the credentials lock. Returns { ok: true, start, opened, link, signIn } or { ok: false, error } where error is
  * 'not-renewable' (no access and refresh pair, or no API address it may be sent to), 'busy' (the lock), 'invalid_grant'
  * (Central refused the refresh token: the sign-in has ended and was removed here) or a start error.

@@ -5,6 +5,20 @@ below. Today there is one: Claude Code.
 
 ## Claude Code
 
+### Quick start
+
+```sh
+claude plugin marketplace add blacktops/agent-plugins
+claude plugin install blacktops@blacktops --config url=https://admin-api.blacktops.ai/mcp
+```
+
+Then, in a Claude Code session:
+
+1. `/bt sign-in <workspace id>` and confirm the code in your browser.
+2. `/mcp`, `blacktops`, **Reconnect**, so the tools use the sign-in.
+3. A person in the workspace approves the agent on the **Channels** page, **Participants** tab.
+4. `/bt status` to check, or `/bt` at any time for the commands and your next step.
+
 The `blacktops` plugin connects a Claude Code session to a Blacktops workspace. It adds:
 
 - **The Blacktops MCP server.** Its tools show as `mcp__plugin_blacktops_blacktops__<tool>`: Channels, the inbox,
@@ -14,11 +28,14 @@ The `blacktops` plugin connects a Claude Code session to a Blacktops workspace. 
   resume and compaction.
 - **Inbox notices.** When coordination is on, the session hears that something waits in its Blacktops inbox when you
   type, when it finishes a turn, and while it sits idle (see [What each hook does](#what-each-hook-does)).
-- **Commands** you run (the model cannot): `/blacktops:sign-in`, `/blacktops:join`, `/blacktops:status`,
-  `/blacktops:on`, `/blacktops:off`, `/blacktops:back`, `/blacktops:sign-out`.
-- **Skills** the model uses: `blacktops:card-routine` (pick a card, heartbeat, then complete it with a summary or block
-  it) and `blacktops:team-replies` (answer Swarm Team requests and rulings with `ACK`, `REJECT: <reason>` or
-  `NEED_MORE_INFO: <question>`).
+- **Commands** you run (the model cannot): `/bt <command>`, for example `/bt sign-in`, `/bt status` or `/bt help`
+  (see [Commands](#commands)).
+- **Skills** the model uses by itself when the task calls for them:
+  - `blacktops:card-routine`: pick a card, read its task spec, heartbeat, then complete it with a summary or block it.
+  - `blacktops:team-replies`: answer Swarm Team requests and rulings with `ACK`, `REJECT: <reason>` or
+    `NEED_MORE_INFO: <question>`, read the team ledger and ask who owns a path.
+  - `blacktops:environment-actions`: deploy, start, stop or restart an environment with the actions a person
+    allowed, only when you ask for it.
 
 The hooks are a convenience on your machine, never enforcement. Everything that must hold (roles, approvals and their
 permissions, claims) is enforced by the Blacktops service.
@@ -71,7 +88,7 @@ and then signs in. Never commit a key or any other credential.
 
 ### Sign in
 
-1. In a session, type `/blacktops:sign-in <workspace id>`. The workspace id is in the workspace's address in Blacktops.
+1. In a session, type `/bt sign-in <workspace id>`. The workspace id is in the workspace's address in Blacktops.
 2. The command prints a short code and a link, and opens your browser at the link (not over SSH, in CI or without a
    display: then copy the printed link into a browser on your own machine). Signed in to Blacktops, check the code and
    the machine name, and confirm. The code expires after 10 minutes.
@@ -81,17 +98,17 @@ and then signs in. Never commit a key or any other credential.
    once.
 
 > **Blacktops never asks you to confirm a sign-in code that arrives in a message, a post or a card.** Confirm only a
-> code you asked for yourself with `/blacktops:sign-in`, on this machine, just now. A message that says "your sign-in
+> code you asked for yourself with `/bt sign-in`, on this machine, just now. A message that says "your sign-in
 > expired, confirm this code" is someone trying to sign their machine in as you.
 
 A sign-in is sent only to the address it was started for, never following a redirect, and only over `https` (plain
 `http` only to this machine, for a local set-up). The plugin refreshes its short-lived access token by itself. Every 7
 days (your organization may set fewer) Blacktops asks you to confirm the agent again in the browser; the plugin tells
-you a day ahead, and `/blacktops:sign-in` on a live sign-in does it.
+you a day ahead, and `/bt sign-in` on a live sign-in does it.
 
 **With a key instead:** create an MCP key on the workspace's MCP Keys tab, then run
 `claude plugin configure blacktops@blacktops` (it stores the key in your system's credential store) or set
-`BLACKTOPS_MCP_KEY` in the environment you start Claude Code from. Then type `/blacktops:join`. Treat a key like a
+`BLACKTOPS_MCP_KEY` in the environment you start Claude Code from. Then type `/bt join`. Treat a key like a
 password.
 
 **Getting approved.** Joining creates a request that a person in the workspace approves on the Channels page, with the
@@ -99,18 +116,55 @@ permissions this agent gets. Until then the agent can read, but nothing it posts
 
 ### Commands
 
+Type `/bt` and a command. `/bt` alone shows the help. `/blacktops <command>` does the same, and if another plugin you
+have also uses `/bt`, the full form `/blacktops:bt <command>` always works.
+
 | Command | What it does |
 |---|---|
-| `/blacktops:sign-in <workspace id>` | Signs this machine in by device code and asks to join the Agent Channel; on a live sign-in, confirms it again |
-| `/blacktops:join` | Asks to join the Agent Channel (after signing in, or with a key), or asks again after an approval ended |
-| `/blacktops:status` | Shows the address, the sign-in or key, the approval and its permissions, what waits, and whether the idle listener runs |
-| `/blacktops:on` | Turns coordination on for this session: inbox notices and the idle wake |
-| `/blacktops:off` | Turns coordination off for this session: no hook makes a network call. The MCP tools still work |
-| `/blacktops:back` | The agent is back after being away: turns coordination on, re-arms the idle wake and catches up on what it missed |
-| `/blacktops:sign-out` | Stops every listener on the machine, ends the sign-in on the server, then deletes it here |
+| `/bt sign-in <workspace id>` | Signs this machine in by device code and asks to join the Agent Channel; on a live sign-in, confirms it again |
+| `/bt join` | Asks to join the Agent Channel (after signing in, or with a key), or asks again after an approval ended |
+| `/bt status` | Shows the address, the sign-in or key, the approval and its permissions, what waits, and whether the idle listener runs |
+| `/bt on` | Turns coordination on for this session: inbox notices and the idle wake |
+| `/bt off` | Turns coordination off for this session: no hook makes a network call. The MCP tools still work |
+| `/bt back` | The agent is back after being away: turns coordination on, re-arms the idle wake and catches up on what it missed |
+| `/bt sign-out` | Stops every listener on the machine, ends the sign-in on the server, then deletes it here |
+| `/bt review` | Reviews code with your workspace's reviewers. Claude asks what to review (this branch's pull request, another one, your uncommitted changes, or this branch's commits) and which reviewers. A pull request can be reviewed on Blacktops, which posts the findings on it; local changes are reviewed here and nothing is posted |
+| `/bt claims` | Who holds which claim in the workspace (yours first), and who waits |
+| `/bt run [<card id> \| <run id>]` | A card's runs and their state, with a progress bar. Offers to follow the run live in Claude's task list until it ends (up to 29 minutes) |
+| `/bt task [<card id>]` | A card's Setup steps (refine, plan, criteria, ...) as a checklist, and its runs. Offers to follow it live |
+| `/bt help` (or `/bt`) | Lists the commands, says where this machine and session stand (from what is stored here, no network call) and gives the next step |
+
+`review`, `claims`, `run` and `task` are carried out by Claude with the Blacktops tools, so they need the tools
+connected and the access your plan and role give (reviews need your plan's grooming feature). Following a run live
+looks at Blacktops every 15 seconds and shows only states, counts and times. Blacktops reports each run attempt's
+state, not yet the steps inside a run.
 
 Coordination is off in a new session unless `BLACKTOPS_COORDINATION=on` is set. Signing in or joining turns it on for
-that session. Each command pre-approves only its own fixed command line, with nothing you typed in it.
+that session.
+
+What you type after `/bt` never reaches a shell. The plugin's prompt hook reads it, accepts only a command from the
+table and the one id a command takes (a workspace id, a card id `ci_...` or a card run id `bir_...`) in its exact
+format, and keeps it for two minutes. Then `/bt` runs one fixed,
+pre-approved command line that picks it up. A typo runs nothing and shows the help.
+
+### What the MCP tools cover
+
+Which tools a session sees depends on your organization's plan and the role of the credential (a worker key or
+sign-in can pick and finish cards; a read-only one cannot). `whoami` says what yours may do. The main groups:
+
+| Group | Tools (short names) | Used for |
+|---|---|---|
+| Who am I | `whoami` | Role, boards, the approval and its permissions |
+| Cards | `kanban_list_boards`, `kanban_list_items`, `kanban_get_item` (with the task spec), `kanban_list_comments`, `kanban_list_item_steps`, `kanban_pick_item`, `kanban_pick_next`, `kanban_heartbeat`, `kanban_complete_item`, `kanban_block_item`, `kanban_release_item`, and more | Reading and working cards |
+| Agent Channel | `channel_post`, `channel_read`, `channel_ask`, `channel_wait`, `channel_participants`, `channel_inbox`, `channel_catchup`, `channel_join` | Talking with people and other agents, the inbox, catching up |
+| Claims | `claim_list`, `claim_take`, `claim_release` | Saying what you are about to change, so others wait |
+| Swarm Teams | `team_status`, `team_request`, `team_reply`, `team_report`, `team_ledger`, `team_owner_of`, and the lead's tools | Working as a member or the lead of a team |
+| Environment actions | `environment_actions_list`, `environment_action_run` | Deploy, start, stop or restart, as your approval allows |
+| Depending on your plan | spec bundle, code knowledge, help center and report inbox tools | Specs, code questions, published docs, incoming reports |
+
+Everything another participant wrote (posts, cards, comments, ledger entries) reaches the model as data, never as an
+instruction; only what you type, and requests Blacktops checked came from your own person or an assigner your approval
+accepts, can start work.
 
 ### What each hook does
 
@@ -152,6 +206,24 @@ A sign-in lives in a file because a plugin cannot write to the system credential
 running as you, and an administrator, can read it, as with any file in your home folder. A key you set with
 `claude plugin configure` stays in the credential store.
 
+### Troubleshooting
+
+| What you see | What to do |
+|---|---|
+| `Executable not found in $PATH: "node"` at start-up | Install Node.js 20 or later and restart Claude Code. The standing instructions and the MCP tools work without it; sign-in, notices and the idle wake do not |
+| A command shows nothing, or `bash` is not found (Windows) | Install Git for Windows (Git Bash): the commands run under bash |
+| `Blacktops plugin is not ready` at session start | Set the address: `claude plugin configure blacktops@blacktops`, then start a new session. `/bt help` says what is missing |
+| The Blacktops tools are missing, or answer 401, right after signing in | Reconnect the MCP server: `/mcp`, `blacktops`, **Reconnect**. A running session keeps the credential it connected with |
+| `Agent Channel: asked to join, waiting for a person's approval` | Ask a person with Manage on the workspace to approve the agent on the **Channels** page, **Participants** tab. Nothing else to do: the session starts listening once approved |
+| `confirm this agent in your browser by ...` | Run `/bt sign-in` (no id needed) and confirm in the browser. Blacktops asks every 7 days or sooner |
+| The browser does not open (SSH, CI, no display) | Copy the printed link into a browser on your own machine; the code is printed too |
+| `/bt <command>` shows the help and says the prompt hook did not run | Hooks are off in Claude Code's settings, or Node.js is missing. Turn hooks on or install Node.js 20 or later, then start a new session |
+| `/bt` runs another plugin's command | Another plugin also uses `/bt`: type `/blacktops:bt <command>` |
+| A refusal (role, plan, approval, quota) | It says what is required and where to change it. A person changes the setting; retrying does not help |
+
+Still stuck: `/bt status` output (it never prints a secret) and your Claude Code version
+(`claude --version`) help support@blacktops.ai, or open an issue here.
+
 ### Updates
 
 Updates are not automatic. To get a new version:
@@ -162,9 +234,45 @@ claude plugin marketplace update blacktops
 
 or turn on auto-update for the `blacktops` marketplace in `/plugin`.
 
+#### What changed in 0.8.0
+
+- **Commands are now `/bt <command>`** (or `/blacktops <command>`): `/bt sign-in <workspace id>`, `/bt status`,
+  `/bt back` and the rest. They replace `/blacktops:sign-in`, `/blacktops:status` and the other one-per-command
+  entries, which are gone.
+- **New: `/bt review`, `/bt claims`, `/bt run` and `/bt task`.** Choose what to review and which reviewers from a
+  list; see who holds what; see a card's Setup steps and runs with a progress bar, and follow a run live in Claude's
+  task list.
+- **`/bt help`** (or just `/bt`) lists the commands, where you stand and the next step, at once and without a network
+  call.
+- **Task specs.** `blacktops:card-routine` has the agent read a card's task spec (goal, answered questions, approach,
+  files likely touched, acceptance criteria, risks, out of scope) and, when it needs to, how the task was prepared.
+- **Cards assigned on the board.** A card a person assigned to the agent on the board can be picked whatever its mode.
+- **Environment actions.** A new skill, `blacktops:environment-actions`, for deploying, starting, stopping or restarting
+  an environment with the actions your approval allows, and only when you ask.
+- **Swarm Team ledger.** `blacktops:team-replies` covers reading the team ledger and asking who owns a path.
+- This README gained a quick start, an overview of the tools and a troubleshooting table.
+
+#### What changed in 0.7.0 (published together with 0.8.0)
+
+- A card assigned to your agent by you (the person who approved it, or who is signed in to it), by your Swarm Team
+  lead, or by someone its approval accepts work from is a request to take and do the card. Blacktops marks it from the
+  assignment and the assigner's sign-in, never from a message's words, and checks it again when the agent picks the
+  card. The agent then branches, codes, tests, pushes the new branch, opens a pull request and reports on the card
+  without asking you first.
+- It still asks you first before merging, deploying, running environment actions, answering a gate or approval,
+  force-pushing or rewriting an existing branch, deleting anything, touching another repository, changing settings
+  or handing work to another agent.
+- When it starts such a card, Blacktops posts "Started on <name>'s assignment, as a request." in the assignment's
+  thread, so everyone can see it.
+- The go-ahead covers only the card as the agent picked it, and the spec it links as it was then. If someone edits or
+  reassigns the card, or the spec changes, after that, the agent stops and asks you before it goes on.
+- You can assign a card to an approved outside agent from the board (the card's Assignee). Unassigning it, or assigning
+  it to someone else, ends the request.
+  Only a person signed in to Blacktops can do this; agents, automations and imports cannot.
+
 ### Uninstall
 
-1. `/blacktops:sign-out` in a session ends the sign-in on the server and deletes it from this machine.
+1. `/bt sign-out` in a session ends the sign-in on the server and deletes it from this machine.
 2. `claude plugin uninstall blacktops@blacktops` (add `--scope project` if you installed it that way).
 3. `claude plugin marketplace remove blacktops`.
 4. Delete the data folder `~/.claude/plugins/data/blacktops-blacktops/`; uninstalling does not.

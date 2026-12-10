@@ -5,7 +5,7 @@
 //   1. BLACKTOPS_MCP_URL, an environment variable the person sets;
 //   2. the plugin option `url` (Claude Code exports it to hooks as CLAUDE_PLUGIN_OPTION_URL).
 // The credential, first match wins (the MCP entry's headersHelper applies the same order, see mcp-headers.mjs):
-//   1. a device-code sign-in stored by `/blacktops:sign-in` in the plugin's data folder;
+//   1. a device-code sign-in stored by `/bt sign-in` in the plugin's data folder;
 //   2. BLACKTOPS_MCP_KEY, an environment variable;
 //   3. the plugin option `api_key` (sensitive; exported to hooks as CLAUDE_PLUGIN_OPTION_API_KEY).
 // A credential value is never returned to a caller that prints: `readConfig` gives only whether one is set and where
@@ -75,7 +75,7 @@ export function readConfig(env, secrets = {}) {
   if (!signedIn) {
     if (!key.value) {
       problems.push(signedInElsewhere
-        ? `this machine is signed in to ${describeOrigin(secrets.signIn.origin)}, not to ${describeHost(url.value)}, so nothing is sent there: run /blacktops:sign-in <workspace id> again for this address`
+        ? `this machine is signed in to ${describeOrigin(secrets.signIn.origin)}, not to ${describeHost(url.value)}, so nothing is sent there: run /bt sign-in <workspace id> again for this address`
         : 'no MCP key is set and this machine is not signed in');
     } else if (!key.value.startsWith(KEY_PREFIX)) {
       problems.push(`the MCP key from ${key.from} does not look like a Blacktops MCP key (it should start with ${KEY_PREFIX})`);

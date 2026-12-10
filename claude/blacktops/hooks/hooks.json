@@ -1,5 +1,5 @@
 {
-  "description": "Blacktops: the standing instructions at session start (a plain `cat`, so they arrive even without Node.js); then, when coordination is on in the session (/blacktops:on), a peek at the Blacktops inbox at session start (with what waited while the agent was away, and a session's own registration), on each prompt and at every stop, an idle wake listener armed at every stop that re-arms itself, and a heartbeat during turns. Off: every hook returns at once with no network call.",
+  "description": "Blacktops: the standing instructions at session start (a plain `cat`, so they arrive even without Node.js); then, when coordination is on in the session (/bt on), a peek at the Blacktops inbox at session start (with what waited while the agent was away, and a session's own registration), on each prompt and at every stop, an idle wake listener armed at every stop that re-arms itself, and a heartbeat during turns. Off: every hook returns at once with no network call.",
   "hooks": {
     "SessionStart": [
       {

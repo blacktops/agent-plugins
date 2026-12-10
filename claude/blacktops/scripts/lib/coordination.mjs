@@ -44,7 +44,7 @@ export const CATCHUP_TIMEOUT_MS = 4000;
 export const SESSION_JOIN_TIMEOUT_MS = 4000;
 const CATCHUP_REFUSALS = ['pending', 'suspended', 'revoked', 'expired'];
 export const LISTENER_REFUSALS = ['credential-refused', 'pending', 'suspended', 'revoked', 'expired', 'no-be-woken', 'not-approved', 'plan', 'redirected'];
-// How long a sign-in request the person typed stays good for the sign-in command (see captureSignIn).
+// How long a command the person typed stays good for the skill's command (see captureCommand).
 export const SIGN_IN_REQUEST_MS = 120000;
 /** While this agent's join waits for a person's approval, how often the idle listener looks whether it was approved. */
 export const PENDING_CHECK_MS = 2 * 60 * 1000;
@@ -133,22 +133,46 @@ function sameCredential(a, b) {
   return Boolean(a && b) && a.Authorization === b.Authorization && (a[REGISTRATION_HEADER] ?? null) === (b[REGISTRATION_HEADER] ?? null);
 }
 
+/** The commands `/bt <command>` (and `/blacktops <command>`) run. `help` is also what `/bt` alone runs. */
+export const COMMANDS = ['sign-in', 'join', 'status', 'on', 'off', 'back', 'sign-out', 'review', 'claims', 'run', 'task', 'help'];
+/** A card id and a card run id, in their exact formats: the only things `/bt run` and `/bt task` take. */
+export const CARD_ID = /^ci_[A-Za-z0-9_-]{1,80}$/;
+export const RUN_ID = /^bir_[A-Za-z0-9_-]{1,80}$/;
+/** What each command takes after its name: sign-in a workspace id, run a card or run id, task a card id; nothing else. */
+const ARGUMENT = { 'sign-in': WORKSPACE_ID, run: { test: (v) => CARD_ID.test(v) || RUN_ID.test(v) }, task: CARD_ID };
+
 /**
- * UserPromptSubmit, for `/blacktops:sign-in <workspace id>` typed by the person: the workspace id is checked
- * against its exact format here, from the hook's input, and kept in the session's state for two minutes. The sign-in
- * skill's command then takes it from there, so the id never appears in a shell command line. Only a prompt the person
- * submits runs this hook; a Stop continuation or a wake does not. Returns true when the prompt was a sign-in.
+ * UserPromptSubmit, for `/bt <command>` or `/blacktops <command>` (full forms `/blacktops:bt` and `/blacktops:blacktops`)
+ * typed by the person. The command must be one of COMMANDS and the one argument, for sign-in only, a workspace id in its
+ * exact format; anything else is recorded as a problem, never as text. It is kept in the session's state for two minutes
+ * and used once by the skill's fixed command (`blacktops.mjs run`), so nothing the person typed ever appears in a shell
+ * command line. Only a prompt the person submits runs this hook; a Stop continuation or a wake does not.
+ * Returns what was recorded, or null when the prompt is not one of these commands.
  */
-export function captureSignIn(input, deps = {}) {
+export function captureCommand(input, deps = {}) {
   const env = deps.env ?? process.env;
   const dir = store.dataDir(null, env);
   const sid = input?.session_id;
-  const m = /^\s*\/(?:blacktops:)?sign-in(?:[ \t]+([^\r\n]*?))?[ \t]*$/.exec(String(input?.prompt ?? '').replace(/\s+$/, ''));
-  if (!m || !dir || !store.sessionFile(dir, sid)) return false;
-  const raw = (m[1] ?? '').replace(/^(["'])(.*)\1$/, '$2');
-  const workspaceId = WORKSPACE_ID.test(raw) ? raw : null;
-  store.updateSession(dir, sid, (s) => ({ ...s, signInRequest: { workspaceId, given: raw.length > 0, at: Date.now() } }));
-  return true;
+  const m = /^\s*\/(?:blacktops:)?(?:bt|blacktops)(?:[ \t]+([^\r\n]*?))?[ \t]*$/.exec(String(input?.prompt ?? '').replace(/\s+$/, ''));
+  if (!m || !dir || !store.sessionFile(dir, sid)) return null;
+  const words = (m[1] ?? '').split(/[ \t]+/).filter(Boolean).map((w) => w.replace(/^(["'])(.*)\1$/, '$2'));
+  const word = (words[0] ?? 'help').toLowerCase();
+  const command = COMMANDS.includes(word) ? word : null;
+  let problem = command ? null : 'unknown';
+  if (command && words.length > (ARGUMENT[command] ? 2 : 1)) problem = 'extra';
+  const raw = command && ARGUMENT[command] ? (words[1] ?? '') : '';
+  const valid = raw.length > 0 && ARGUMENT[command].test(raw);
+  // A wrong sign-in id is the sign-in command's to explain (as it always has); a wrong card or run id runs nothing.
+  if (!problem && raw.length > 0 && !valid && command !== 'sign-in') problem = 'bad-id';
+  const workspaceId = command === 'sign-in' && valid ? raw : null;
+  const request = { command: problem ? null : command, problem, target: !problem && command !== 'sign-in' && valid ? raw : null, at: Date.now() };
+  store.updateSession(dir, sid, (s) => ({
+    ...s,
+    commandRequest: request,
+    // The sign-in command reads its workspace id from here, as it always has; any other command clears it.
+    signInRequest: request.command === 'sign-in' ? { workspaceId, given: raw.length > 0, at: request.at } : null,
+  }));
+  return request;
 }
 
 /** The session's state, or a fresh one whose "on" comes from BLACKTOPS_COORDINATION. Not written. */
@@ -234,7 +258,7 @@ function tellCatchupOnce(ctx, sessionId, reason) {
   return told ? text : null;
 }
 
-/** The wake backoff and the Stop counter, reset: the model pulled or acknowledged, a person typed, or /blacktops:back. */
+/** The wake backoff and the Stop counter, reset: the model pulled or acknowledged, a person typed, or /bt back. */
 export function resetWakeCounters(s) {
   s.blocks = 0;
   s.wokenAt = null;
@@ -309,7 +333,7 @@ export async function sessionStart(input, deps = {}) {
   // Told whether coordination is on or off; the sign-in serves the MCP tools either way.
   let systemMessage = sid ? reauthorizeAhead(ctx, sid, (deps.now ?? Date.now)()) : null;
   if (!state.on) {
-    lines.push('Blacktops coordination is off in this session: no hook checks the Blacktops inbox. The person turns it on with /blacktops:on.');
+    lines.push('Blacktops coordination is off in this session: no hook checks the Blacktops inbox. The person turns it on with /bt on.');
     return { lines, systemMessage };
   }
   if (!ctx.headers || !ctx.url) return { lines, systemMessage };
@@ -338,13 +362,13 @@ export async function sessionStart(input, deps = {}) {
 /** UserPromptSubmit: a person started a turn. Cancel the idle listener, reset the Stop counter, one peek. */
 export async function promptPull(input, deps = {}) {
   let signingIn = false;
-  try { signingIn = captureSignIn(input, deps); } catch { /* never in the way of a prompt */ }
+  try { signingIn = captureCommand(input, deps)?.command === 'sign-in'; } catch { /* never in the way of a prompt */ }
   const sid = store.validSessionId(input?.session_id) ? input.session_id : null;
   let ctx = await freshContext(deps, false, sid);
   const state = sessionState(ctx, sid);
   if (!ctx.dir || !sid) return null;
   // The person is at the keyboard, so a renewal that is due starts here and opens the browser (at most once per
-  // code). Not for /blacktops:sign-in itself: its command starts the renewal and opens the page.
+  // code). Not for /bt sign-in itself: its command starts the renewal and opens the page.
   if (!signingIn) await renewIfDue(ctx.dir, { ...renewalDeps(deps, ctx.env), fetchImpl: ctx.fetchImpl });
   // The result of a sign-in or a renewal is told once on this machine, in the first prompt after it was written, then
   // never again; and a day before the sign-in must be confirmed again, once per session. Both whether
@@ -746,7 +770,7 @@ export async function turnTimer(input, deps = {}) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// /blacktops:back. Re-arms this session locally and looks once.
+// /bt back. Re-arms this session locally and looks once.
 
 /**
  * Coordination on for the session, refusal and notices and the wake backoff cleared, a stale listener and turn timer

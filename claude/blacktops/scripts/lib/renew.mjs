@@ -5,7 +5,7 @@
 // the link (lib/browser.mjs), prints the link and the code, and the same background poller as a first sign-in collects
 // the new tokens. The sign-in keeps its id, its approval and its Agent Channel registration.
 //
-// A renewal starts only on a person's own action, because it opens the browser: /blacktops:sign-in (refresh.mjs renewNow)
+// A renewal starts only on a person's own action, because it opens the browser: /bt sign-in (refresh.mjs renewNow)
 // or the prompt hook when the person submits a prompt (refresh.mjs renewIfDue). A background process (the headers helper,
 // the idle listener, the Stop check) only records that a renewal is due and leaves a notice for the next prompt.
 //

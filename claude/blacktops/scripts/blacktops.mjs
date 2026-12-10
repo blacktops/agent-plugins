@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// The plugin's commands, run by its skills (`/blacktops:sign-in`, `:join`, `:status`, `:on`, `:off`, `:back`, `:sign-out`):
+// The plugin's commands, run by its skills (`/bt <command>` and `/blacktops <command>`, through
+// `run`, which takes the command the prompt hook recorded):
 //
 //   node blacktops.mjs <command> --data <plugin data dir>
 //   node blacktops.mjs sign-in [<workspace id>] --data <plugin data dir>     (a terminal may give the id)
@@ -11,13 +12,14 @@
 // What it prints becomes part of the conversation, so it prints no secret: every line passes `redact`, and the values
 // it stores (the sign-in credential, the device code, the registration secret) are never in a line to begin with.
 // The sign-in does not keep this command waiting: it starts a small background process that polls Central and stores
-// the credential when the person confirms, then asks to join. `/blacktops:status` says how far it got.
+// the credential when the person confirms, then asks to join. `/bt status` says how far it got.
 import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { readConfig, apiBase, inboxUrl, signOutUrl, credentialHeaders, describeHost, keyFrom, originOf, addressProblem, sameOrigin, signInFor, registrationBelongs, REGISTRATION_HEADER } from './lib/config.mjs';
 import { deviceStart, devicePoll, nextInterval, inbox, signOutRemote, revokeWithRefreshToken, mcpCallTool, count, isoOrNull } from './lib/central.mjs';
 import { redact, STATE_WORDS, describeKinds, CODE_WARNING, renewedNotice, refusalNotice } from './lib/notices.mjs';
 import { join, registrationMatches } from './lib/join.mjs';
-import { claimListener, readListener, claimTurn, resetWakeCounters, backToWork, helperParticipantOf, SIGN_IN_REQUEST_MS } from './lib/coordination.mjs';
+import { claimListener, readListener, claimTurn, resetWakeCounters, backToWork, helperParticipantOf, SIGN_IN_REQUEST_MS, COMMANDS as PERSON_COMMANDS, CARD_ID, RUN_ID } from './lib/coordination.mjs';
 import { credentialIdentity, speakingRegistration, perSessionMode } from './lib/config.mjs';
 import { isMain } from './lib/hook.mjs';
 import { freshSignIn, isPair, renewNow, withoutRenewalState, refreshBase } from './lib/refresh.mjs';
@@ -26,7 +28,7 @@ import { openBrowser } from './lib/browser.mjs';
 import * as store from './lib/store.mjs';
 
 const WORKSPACE_ID = /^[A-Za-z0-9_-]{1,80}$/;
-const COMMANDS = ['sign-in', 'sign-in-wait', 'join', 'status', 'on', 'off', 'back', 'sign-out'];
+const COMMANDS = ['run', 'watch', 'sign-in', 'sign-in-wait', 'join', 'status', 'on', 'off', 'back', 'sign-out', 'help'];
 
 /**
  * The command line, strictly: `<command> [workspace id, sign-in only] --data <dir>`. Anything else lands in `bad` and
@@ -83,13 +85,13 @@ function say(lines) { return redact(lines.filter((l) => l !== null && l !== unde
 export async function signIn(args, deps = {}) {
   const env = envWith(args, deps.env);
   const dir = store.dataDir(args.data, env);
-  if (!dir) return say(['Blacktops: the plugin data folder is not known, so nothing can be stored. Run this through /blacktops:sign-in.']);
+  if (!dir) return say(['Blacktops: the plugin data folder is not known, so nothing can be stored. Run this through /bt sign-in.']);
   const ws = workspaceIdFor(args, dir);
   let workspaceId = ws.id;
-  const badId = 'Blacktops: give the workspace id: what was given is not one (letters, digits, - and _ only, at most 80), so nothing was started. Type /blacktops:sign-in <workspace id>; the id is on the workspace\'s Settings, MCP Keys tab, beside the MCP address.';
+  const badId = 'Blacktops: give the workspace id: what was given is not one (letters, digits, - and _ only, at most 80), so nothing was started. Type /bt sign-in <workspace id>; the id is on the workspace\'s Settings, MCP Keys tab, beside the MCP address.';
   if (ws.given && !workspaceId) return say([badId]);
   const cfg = readConfig(env, {});
-  // On a live sign-in for this address (same workspace, or none given), /blacktops:sign-in RENEWS it: the
+  // On a live sign-in for this address (same workspace, or none given), /bt sign-in RENEWS it: the
   // person confirms it again in the browser and it keeps its id, approval and registration. Another workspace id starts a
   // new sign-in, as before.
   let renewNote = null;
@@ -103,14 +105,14 @@ export async function signIn(args, deps = {}) {
         renewNote = 'Blacktops: the sign-in on this machine had already ended on the server, so a new sign-in starts instead of a renewal.';
       } else if (r.error !== 'not-renewable') {
         const why = { busy: 'another Blacktops process on this machine is refreshing the sign-in; try again in a moment', replaced: 'its refresh token was replaced a moment ago by another refresh; try again in a minute', temporarily_unavailable: `Blacktops is briefly unavailable; try again in ${r.retryAfter ?? 30} seconds`, unreachable: `${describeHost(cfg.url)} did not answer`, redirected: `${describeHost(cfg.url)} answered with a redirect, which the plugin does not follow`, rate_limited: 'too many sign-ins started from this address; try again in a minute', not_available: 'device sign-in is turned off on this Blacktops server' }[r.error] ?? `the server answered ${r.error}`;
-        return say([`Blacktops: the renewal of this machine's sign-in could not start: ${why}. The sign-in is kept; run /blacktops:sign-in again later.`]);
+        return say([`Blacktops: the renewal of this machine's sign-in could not start: ${why}. The sign-in is kept; run /bt sign-in again later.`]);
       }
     }
   }
   if (!workspaceId) {
     return say([ws.given
       ? badId
-      : 'Blacktops: give the workspace id: /blacktops:sign-in <workspace id>. It is on the workspace\'s Settings, MCP Keys tab, beside the MCP address. (The plugin reads it from what you typed, through its prompt hook; if hooks are turned off, run `node <plugin folder>/scripts/blacktops.mjs sign-in <workspace id> --data <plugin data folder>` in a terminal.)']);
+      : 'Blacktops: give the workspace id: /bt sign-in <workspace id>. It is on the workspace\'s Settings, MCP Keys tab, beside the MCP address. (The plugin reads it from what you typed, through its prompt hook; if hooks are turned off, run `node <plugin folder>/scripts/blacktops.mjs sign-in <workspace id> --data <plugin data folder>` in a terminal.)']);
   }
   if (!cfg.url) return say([`Blacktops: set the MCP address first (${cfg.problems.filter((p) => p.includes('address')).join('; ') || 'no MCP address is set'}): \`claude plugin configure blacktops@blacktops\` or the environment variable BLACKTOPS_MCP_URL.`]);
   const base = apiBase(cfg.url, env);
@@ -147,12 +149,12 @@ export async function signIn(args, deps = {}) {
     `2. Check that the page names this machine (${store.machineLabel()}) and the workspace, then press Confirm. The code is good for ${Math.round(start.expiresIn / 60)} minutes.`,
     CODE_WARNING,
     '3. Nothing here waits for you: when you have confirmed, the plugin stores the sign-in and asks to join the workspace\'s Agent Channel. A person with Manage on the workspace then approves this agent on the Channels page, Participants tab.',
-    'Then run /blacktops:status to see where it stands, and reconnect the MCP server (/mcp, blacktops, Reconnect) or start a new session so the tools use the sign-in.',
+    'Then run /bt status to see where it stands, and reconnect the MCP server (/mcp, blacktops, Reconnect) or start a new session so the tools use the sign-in.',
     'Coordination is on for this session.',
   ]);
 }
 
-/** What /blacktops:sign-in prints when it started a renewal of the live sign-in (renewNow's answer). */
+/** What /bt sign-in prints when it started a renewal of the live sign-in (renewNow's answer). */
 function renewalStarted(dir, r) {
   const s = r.signIn;
   store.writeSignInStatus(dir, { state: 'waiting', workspaceId: s.workspaceId ?? null, notice: null });
@@ -165,7 +167,7 @@ function renewalStarted(dir, r) {
       : `1. Open ${link ?? verify ?? 'the address Blacktops shows for device sign-in'}${verify && link !== verify ? ` (or ${verify} and enter the code ${r.start.userCode})` : ` and enter the code ${r.start.userCode}`}.`,
     `2. Check that the page names this machine (${store.machineLabel()}), then press Authorize. The code is good for ${Math.round(r.start.expiresIn / 60)} minutes.`,
     CODE_WARNING,
-    `3. Nothing here waits for you: when you have confirmed, the plugin stores the renewed sign-in${r.start.renew ? `. It keeps its id (${s.signInId ?? 'unknown'}), its approval and its Agent Channel registration; there is nothing else to do` : ''}. /blacktops:status shows where it stands.`,
+    `3. Nothing here waits for you: when you have confirmed, the plugin stores the renewed sign-in${r.start.renew ? `. It keeps its id (${s.signInId ?? 'unknown'}), its approval and its Agent Channel registration; there is nothing else to do` : ''}. /bt status shows where it stands.`,
   ]);
 }
 
@@ -244,9 +246,9 @@ export async function signInWait(args, deps = {}) {
     if (poll.state === 'pending' || poll.state === 'slow_down') { interval = nextInterval(interval, poll); errors = 0; continue; }
     // Central was briefly unavailable; nothing was consumed. Poll again after its retry_after (at most 30 s).
     if (poll.state === 'unavailable') { interval = poll.retryAfter; errors = 0; continue; }
-    if (poll.state === 'error') { if (++errors >= 5) return end('error', 'Blacktops: the sign-in stopped: the server did not answer as expected. Run /blacktops:sign-in again.'); interval = Math.min(interval * 2, 60); continue; }
+    if (poll.state === 'error') { if (++errors >= 5) return end('error', 'Blacktops: the sign-in stopped: the server did not answer as expected. Run /bt sign-in again.'); interval = Math.min(interval * 2, 60); continue; }
     if (poll.state === 'denied') return end('denied', pending.renew ? RENEWAL_DENIED : 'Blacktops: the sign-in was denied in the browser. Nothing was stored.');
-    if (poll.state === 'expired' || poll.state === 'invalid') return end('expired', pending.renew ? RENEWAL_EXPIRED : 'Blacktops: the sign-in code expired before it was confirmed. Run /blacktops:sign-in again.');
+    if (poll.state === 'expired' || poll.state === 'invalid') return end('expired', pending.renew ? RENEWAL_EXPIRED : 'Blacktops: the sign-in code expired before it was confirmed. Run /bt sign-in again.');
     if (poll.state === 'done') {
       const t = poll.token;
       // A new sign-in replaces the old one and any registration made with another credential. It is bound to the
@@ -265,29 +267,29 @@ export async function signInWait(args, deps = {}) {
       const stillWanted = () => !store.signedOutSince(dir, startedAt) && sameSignIn(store.readSecrets(dir).signIn, t);
       const j = await join({ env: { ...env, CLAUDE_PLUGIN_DATA: dir }, dir, mcpUrl, fetchImpl: deps.fetchImpl, stillWanted });
       if (!stillWanted()) return { state: 'signed-out' };
-      const joined = j.ok ? `Agent Channel: ${STATE_WORDS[j.state] ?? j.state}` : `could not ask to join yet (${STATE_WORDS[j.reason] ?? j.reason}); run /blacktops:join`;
+      const joined = j.ok ? `Agent Channel: ${STATE_WORDS[j.state] ?? j.state}` : `could not ask to join yet (${STATE_WORDS[j.reason] ?? j.reason}); run /bt join`;
       const notice = `Blacktops: signed in to workspace ${t.workspaceId} as ${t.role ?? 'an agent'}; ${joined}. Reconnect the MCP server (/mcp, blacktops, Reconnect) so its tools use the sign-in.` +
         (differs ? ` Note: the server names ${describeHost(t.mcpUrl)} as its MCP address, and this machine is set to ${describeHost(mcpUrl)}.` : '');
       return end('signed-in', notice, { joined: j.ok ? j.state : null });
     }
   }
-  return end('expired', pending.renew ? RENEWAL_EXPIRED : 'Blacktops: the sign-in code expired before it was confirmed. Run /blacktops:sign-in again.');
+  return end('expired', pending.renew ? RENEWAL_EXPIRED : 'Blacktops: the sign-in code expired before it was confirmed. Run /bt sign-in again.');
 }
 
-const RENEWAL_DENIED = 'Blacktops: confirming this agent again was denied in the browser. Its sign-in stops working when Blacktops asks for the confirmation; run /blacktops:sign-in to confirm it after all.';
-const RENEWAL_EXPIRED = 'Blacktops: the code to confirm this agent again expired before it was confirmed. Run /blacktops:sign-in to get a new one.';
+const RENEWAL_DENIED = 'Blacktops: confirming this agent again was denied in the browser. Its sign-in stops working when Blacktops asks for the confirmation; run /bt sign-in to confirm it after all.';
+const RENEWAL_EXPIRED = 'Blacktops: the code to confirm this agent again expired before it was confirmed. Run /bt sign-in to get a new one.';
 
 export async function joinCommand(args, deps = {}) {
   const env = envWith(args, deps.env);
   const dir = store.dataDir(args.data, env);
-  if (!dir) return say(['Blacktops: the plugin data folder is not known. Run this through /blacktops:join.']);
+  if (!dir) return say(['Blacktops: the plugin data folder is not known. Run this through /bt join.']);
   const secrets = store.readSecrets(dir);
   const cfg = readConfig(env, secrets);
   if (!cfg.url) return say([`Blacktops: set the MCP address first (${cfg.problems.filter((p) => p.includes('address')).join('; ') || 'no MCP address is set'}): \`claude plugin configure blacktops@blacktops\` or BLACKTOPS_MCP_URL.`]);
   if (!credentialIdentity(env, secrets, cfg.url)) {
     return say([cfg.signedInElsewhere
       ? `Blacktops: nothing was sent. ${cfg.problems.find((p) => p.startsWith('this machine is signed in')) ?? 'This machine is signed in to another address.'}.`
-      : 'Blacktops: sign in first with /blacktops:sign-in <workspace id>. (An MCP key kept in the plugin\'s options is in Claude Code\'s credential store, which this command cannot read: set BLACKTOPS_MCP_KEY for it, or sign in.)']);
+      : 'Blacktops: sign in first with /bt sign-in <workspace id>. (An MCP key kept in the plugin\'s options is in Claude Code\'s credential store, which this command cannot read: set BLACKTOPS_MCP_KEY for it, or sign in.)']);
   }
   // With per-session mode on (BLACKTOPS_PER_SESSION=1) and run in a session, the join is THAT session's (its own
   // participant). Otherwise it is the machine's registration, which every session of this machine speaks as: a sign-in
@@ -300,7 +302,7 @@ export async function joinCommand(args, deps = {}) {
   if (!r.ok) {
     return say([
       `Blacktops: the join request did not go through (${STATE_WORDS[r.reason] ?? r.reason}).`,
-      heldBefore?.secret && r.reason !== 'revoked' ? `The registration ${ownSession ? 'this session' : 'this machine'} holds is kept, so it is not left on the roster with nobody holding its secret; run /blacktops:status to see its state, or ask a person on the Channels page.` : null,
+      heldBefore?.secret && r.reason !== 'revoked' ? `The registration ${ownSession ? 'this session' : 'this machine'} holds is kept, so it is not left on the roster with nobody holding its secret; run /bt status to see its state, or ask a person on the Channels page.` : null,
     ]);
   }
   return say([
@@ -315,7 +317,7 @@ export async function joinCommand(args, deps = {}) {
 export async function status(args, deps = {}) {
   const env = envWith(args, deps.env);
   const dir = store.dataDir(args.data, env);
-  if (!dir) return say(['Blacktops: the plugin data folder is not known. Run this through /blacktops:status.']);
+  if (!dir) return say(['Blacktops: the plugin data folder is not known. Run this through /bt status.']);
   await freshSignIn(dir, { fetchImpl: deps.fetchImpl }); // An access token near its end is refreshed first (never a renewal here)
   const secrets = store.readSecrets(dir);
   const cfg = readConfig(env, secrets);
@@ -327,7 +329,7 @@ export async function status(args, deps = {}) {
   if (view.signedIn && cfg.signedIn) {
     lines.push(`- Signed in: yes, workspace ${view.signIn.workspaceId}, ${view.signIn.role ?? 'role unknown'}, until ${view.signIn.expiresAt ?? 'unknown'} (sign-in ${view.signIn.signInId}).`);
   } else if (view.signedIn) {
-    lines.push(`- Signed in: to ${view.signIn.origin ? describeHost(view.signIn.origin) : 'an address this plugin version did not record'} (workspace ${view.signIn.workspaceId}), not to ${cfg.url ? describeHost(cfg.url) : 'the address set now'}. The sign-in is never sent to another address: run /blacktops:sign-in <workspace id> again for this one.`);
+    lines.push(`- Signed in: to ${view.signIn.origin ? describeHost(view.signIn.origin) : 'an address this plugin version did not record'} (workspace ${view.signIn.workspaceId}), not to ${cfg.url ? describeHost(cfg.url) : 'the address set now'}. The sign-in is never sent to another address: run /bt sign-in <workspace id> again for this one.`);
   } else {
     const key = keyFrom(env);
     lines.push(`- Signed in: no. MCP key: ${key.value ? `set (${key.from})` : 'not visible to this command (a key in the plugin options stays in the credential store)'}.`);
@@ -353,13 +355,13 @@ export async function status(args, deps = {}) {
       ? `- This session's participant: ${speaksAs.reg.participantId ?? 'unknown id'}, its own registration, ${state}.`
       : `- Agent Channel registration: ${speaksAs.reg.participantId ?? 'unknown id'}, ${state}. It is the machine's; this session speaks as it.`);
   } else if (secrets.registration?.secret || (perSessionMode(env) && args.session && store.sessionRegistration(secrets, args.session))) {
-    lines.push('- Agent Channel registration: one is stored, but for another credential or address, so it is not sent here; run /blacktops:join.');
+    lines.push('- Agent Channel registration: one is stored, but for another credential or address, so it is not sent here; run /bt join.');
   } else if (view.signedIn && cfg.signedIn) {
     // A sign-in's machine registration holds no secret on this machine: Central finds it from the sign-in itself. Its state
     // is the approval line below (which says when a join is really needed), so this line never asks for one.
     lines.push('- Agent Channel registration: the sign-in\'s own (Central finds it from the sign-in); its state is the approval line below.');
   } else {
-    lines.push('- Agent Channel registration: none. Run /blacktops:join to ask to join.');
+    lines.push('- Agent Channel registration: none. Run /bt join to ask to join.');
   }
   const sessionIds = Object.keys(store.sessionRegistrations(secrets));
   if (sessionIds.length) {
@@ -389,8 +391,8 @@ export async function status(args, deps = {}) {
   }
   const held = view.signedIn && cfg.signedIn ? store.readSecrets(dir).signIn : null;
   if (held && isPair(held)) {
-    if (held.reauthorizeRequiredAt && !renewalWaits) lines.push('- Blacktops asks you to confirm this agent again in your browser now; until then it stops working. Run /blacktops:sign-in to do it.');
-    else if (held.reauthorizeBy) lines.push(`- Confirm this agent again in your browser by ${held.reauthorizeBy} (Blacktops asks every 7 days or fewer; /blacktops:sign-in does it now).`);
+    if (held.reauthorizeRequiredAt && !renewalWaits) lines.push('- Blacktops asks you to confirm this agent again in your browser now; until then it stops working. Run /bt sign-in to do it.');
+    else if (held.reauthorizeBy) lines.push(`- Confirm this agent again in your browser by ${held.reauthorizeBy} (Blacktops asks every 7 days or fewer; /bt sign-in does it now).`);
   }
   if (args.session) {
     const l = readListener(dir, args.session);
@@ -399,6 +401,190 @@ export async function status(args, deps = {}) {
     lines.push(`- Idle wake listener: ${running ? `armed (since ${l.at}, at ${l.event})` : 'not armed'}.`);
   }
   return say(lines);
+}
+
+/** The commands, in the order a person meets them. `help` prints this list. */
+export const COMMAND_HELP = [
+  ['sign-in <workspace id>', 'Sign this machine in (a code to confirm in your browser) and ask to join the Agent Channel. On a live sign-in, confirm this agent again.'],
+  ['join', 'Ask to join the Agent Channel (after signing in, or with an MCP key), or ask again after an approval ended.'],
+  ['status', 'Where this machine and session stand: address, sign-in or key, approval and permissions, inbox, idle listener.'],
+  ['on', 'Turn coordination on for this session: inbox notices and the idle wake.'],
+  ['off', 'Turn coordination off for this session: no hook makes a network call. The MCP tools still work.'],
+  ['back', 'Back after being away: coordination on, the idle wake re-armed, then catch up on what was missed.'],
+  ['sign-out', 'Stop every listener on this machine, end the sign-in on Blacktops, then delete it here.'],
+  ['review', 'Review code with the workspace\'s reviewers: choose what (a pull request, your uncommitted changes, recent commits) and who.'],
+  ['claims', 'Who holds which claim in this workspace (yours first), and who waits.'],
+  ['run [<card id> | <run id>]', 'A card\'s runs and their state; offers to follow a run live until it ends.'],
+  ['task [<card id>]', 'A card\'s Setup steps (refine, plan, criteria, ...) and its runs; offers to follow it live.'],
+  ['help', 'This list, where this session stands, and the next step. Also what /bt alone shows.'],
+];
+
+/**
+ * `help`: the commands, where this session stands and the one next step. It reads only what is stored on this machine
+ * and makes no network call, so it answers at once, before any set-up and with Blacktops out of reach. `before` is a
+ * line to put first (why the help is shown instead of what was typed).
+ */
+export function help(args, deps = {}, before = null) {
+  const env = envWith(args, deps.env);
+  const dir = store.dataDir(args.data, env);
+  const lines = [];
+  if (before) lines.push(before);
+  lines.push('Blacktops commands: /bt <command>, or /blacktops <command> (if another plugin also uses /bt, type /blacktops:bt <command>):');
+  for (const [cmd, what] of COMMAND_HELP) lines.push(`- /bt ${cmd}: ${what}`);
+  lines.push('Skills the agent uses by itself: blacktops:card-routine (work a card from pick to done), blacktops:team-replies (answer Swarm Team requests and rulings, read the team ledger) and blacktops:environment-actions (deploy, start, stop or restart an environment, when you ask for it).');
+  if (!dir) {
+    lines.push('Where you stand: the plugin data folder is not known, so nothing can be read. Run this through /bt help.');
+    return say(lines);
+  }
+  const secrets = store.readSecrets(dir);
+  const cfg = readConfig(env, secrets);
+  const view = store.describeSecrets(secrets);
+  const key = keyFrom(env);
+  const session = args.session ? store.readSession(dir, args.session) : null;
+  const on = session ? Boolean(session.on) : store.defaultOn(env);
+  const signedInHere = Boolean(view.signedIn && cfg.signedIn);
+  lines.push('Where you stand (from this machine only; /bt status asks Blacktops):');
+  lines.push(`- Address: ${cfg.url ? describeHost(cfg.url) : 'not set'}.`);
+  lines.push(`- Credential: ${signedInHere ? `signed in to workspace ${view.signIn.workspaceId}` : view.signedIn ? 'a sign-in for another address (not used here)' : key.value ? `an MCP key (${key.from})` : 'none visible to this command'}.`);
+  lines.push(`- Coordination in this session: ${on ? 'on' : 'off'}.`);
+  let next;
+  if (!cfg.url) next = 'set the MCP address: `claude plugin configure blacktops@blacktops` (the workspace\'s Settings, MCP Keys tab shows it), then start a new session.';
+  else if (!signedInHere && !key.value) next = 'sign in: /bt sign-in <workspace id> (the id is in the workspace\'s address in Blacktops). A key in the plugin options also works: then /bt join.';
+  else if (cfg.problems.length) next = `fix the set-up: ${cfg.problems.join('; ')}.`;
+  else if (!on) next = '/bt on to hear about the inbox in this session, or /bt status to see the approval.';
+  else next = '/bt status to see the approval and what waits. If the tools are missing, reconnect the MCP server: /mcp, blacktops, Reconnect.';
+  lines.push(`Next step: ${next}`);
+  lines.push('More: https://github.com/blacktops/agent-plugins#claude-code (install, sign-in, troubleshooting). Support: support@blacktops.ai.');
+  return say(lines);
+}
+
+/** Why `run` showed the help instead of a command: no record from the prompt hook means the hook did not run. */
+const HOOK_DID_NOT_RUN =
+  'Blacktops: no command reached the plugin, so here is the help. If you typed a command after /bt, the plugin\'s prompt hook did not run: ' +
+  'hooks are turned off in Claude Code\'s settings, or Node.js 20 or later is missing. Without hooks, run ' +
+  '`node <plugin folder>/scripts/blacktops.mjs <command> --data <plugin data folder>` in a terminal.';
+
+/**
+ * `run`: the command the person typed after /bt (or /blacktops), as the prompt hook recorded it in this session within
+ * the last two minutes, used once. The skill's command line is always the same; nothing typed is on it.
+ */
+export async function run(args, deps = {}) {
+  const env = envWith(args, deps.env);
+  const dir = store.dataDir(args.data, env);
+  if (!dir || !args.session) return { out: help(args, deps, HOOK_DID_NOT_RUN) };
+  const req = store.readSession(dir, args.session)?.commandRequest;
+  if (req) store.updateSession(dir, args.session, (s) => ({ ...s, commandRequest: null })); // used once
+  const fresh = req && (Date.now() - Number(req.at) < SIGN_IN_REQUEST_MS);
+  if (!fresh) return { out: help(args, deps, HOOK_DID_NOT_RUN) };
+  if (req.problem === 'unknown') return { out: help(args, deps, 'Blacktops: that is not a Blacktops command, so nothing was run.') };
+  if (req.problem === 'extra') return { out: help(args, deps, 'Blacktops: too much after the command, so nothing was run. Only sign-in (a workspace id), run (a card or run id) and task (a card id) take one thing after it.') };
+  if (req.problem === 'bad-id') return { out: help(args, deps, 'Blacktops: that is not a card id (ci_...) or a card run id (bir_...), so nothing was run.') };
+  const sub = { ...args, command: req.command };
+  switch (PERSON_COMMANDS.includes(req.command) ? req.command : 'help') {
+    case 'sign-in': return { out: await signIn(sub, deps) };
+    case 'join': return { out: await joinCommand(sub, deps) };
+    case 'status': return { out: await status(sub, deps) };
+    case 'on': return { out: onOff(sub, true, deps) };
+    case 'off': return { out: onOff(sub, false, deps) };
+    case 'back': return { out: await back(sub, deps) };
+    case 'sign-out': return signOutCommand(sub, deps);
+    case 'review': case 'claims': case 'run': case 'task': return { out: agentCommand(sub, req, deps) };
+    default: return { out: help(sub, deps) };
+  }
+}
+
+/**
+ * `review`, `claims`, `run` and `task` are carried out by the agent with the Blacktops tools and Claude Code's own
+ * questions and task list; the skill's text says how. This prints the one line the skill keys on (the command, and the
+ * checked id when one was given) and, for run and task with an id, remembers it for `watch`. No network call.
+ */
+export function agentCommand(args, req, deps = {}) {
+  const env = envWith(args, deps.env);
+  const dir = store.dataDir(args.data, env);
+  const target = typeof req.target === 'string' && (CARD_ID.test(req.target) || RUN_ID.test(req.target)) ? req.target : null;
+  if (dir && args.session && target && (req.command === 'run' || req.command === 'task')) {
+    store.updateSession(dir, args.session, (s) => ({ ...s, watchTarget: { id: target, at: Date.now() } }));
+  }
+  const cfg = readConfig(env, store.readSecrets(dir));
+  const lines = [`Blacktops: ${req.command}${target ? ` ${target}` : ''}. The command ran; the agent now does the "${req.command}" part of the skill with the Blacktops tools.`];
+  if (!cfg.url) lines.push('The MCP address is not set, so the Blacktops tools cannot answer: run /bt help for the next step.');
+  if (dir && args.session && target && (req.command === 'run' || req.command === 'task')) {
+    // The one command that follows it live, with this plugin's own paths and no id (watch reads the id kept above).
+    const script = fileURLToPath(import.meta.url).replace(/\\/g, '/');
+    lines.push(`To follow it live: node "${script}" watch --data "${dir.replace(/\\/g, '/')}"`);
+  }
+  return say(lines);
+}
+
+/** How long `watch` follows a card or a run, and how often it looks. Claude Code's monitor stops at 30 minutes. */
+export const WATCH_MS = 29 * 60 * 1000;
+export const WATCH_EVERY_MS = 15 * 1000;
+const WATCH_END_STATUSES = ['Done', 'Blocked', 'Archived', 'Review'];
+/** A state word from Blacktops, printed only when it is one: never text a person or a model wrote. */
+const word = (v) => (typeof v === 'string' && /^[A-Za-z][A-Za-z _-]{0,39}$/.test(v) ? v : null);
+const when = (v) => (typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString().slice(11, 19) + 'Z' : null);
+
+/** One line of state for a card (ci_) or a card run (bir_): only state words, counts, numbers and times. */
+export async function watchLook(target, call) {
+  if (RUN_ID.test(target)) {
+    const r = await call('kanban_get_run', { run_id: target });
+    if (!r.ok) return { line: null, reason: r.reason ?? 'refused' };
+    const j = r.json ?? {};
+    const outcome = word(j.outcome) ?? 'unknown';
+    const ended = when(j.ended_at);
+    const line = `${target} attempt ${Number.isInteger(j.attempt) ? j.attempt : '?'}: ${outcome}` +
+      (ended ? `, ended ${ended}` : when(j.heartbeat_at) ? `, last heartbeat ${when(j.heartbeat_at)}` : '');
+    return { line, done: Boolean(ended) || (outcome !== 'Active' && outcome !== 'unknown') };
+  }
+  const item = await call('kanban_get_item', { item_id: target });
+  if (!item.ok) return { line: null, reason: item.reason ?? 'refused' };
+  const status = word(item.json?.status) ?? 'unknown';
+  const runs = await call('kanban_list_runs', { item_id: target });
+  const list = runs.ok && Array.isArray(runs.json) ? runs.json : Array.isArray(runs.json?.runs) ? runs.json.runs : [];
+  const latest = list.reduce((a, b) => ((Number(b?.attempt) || 0) > (Number(a?.attempt) || 0) ? b : a), null);
+  const steps = await call('kanban_list_item_steps', { item_id: target });
+  const stepList = steps.ok && Array.isArray(steps.json) ? steps.json : Array.isArray(steps.json?.steps) ? steps.json.steps : null;
+  const parts = [`${target}: ${status}`];
+  if (stepList) parts.push(`${stepList.length} Setup step${stepList.length === 1 ? '' : 's'} done`);
+  if (latest) parts.push(`run attempt ${Number(latest.attempt) || '?'} ${word(latest.outcome) ?? 'unknown'}${when(latest.ended_at) ? ` (ended ${when(latest.ended_at)})` : ''}`);
+  return { line: parts.join(', '), done: WATCH_END_STATUSES.includes(status) };
+}
+
+/**
+ * `watch`: follows the card or run that /bt run or /bt task named in this session, for Claude Code's monitor. It prints
+ * a line when the state changes and ends when the work ends, after WATCH_MS, or when Blacktops refuses. The command line
+ * holds no id: the id is the one the prompt hook checked. Each line holds only state words, counts and times.
+ */
+export async function watch(args, deps = {}) {
+  const env = envWith(args, deps.env);
+  const dir = store.dataDir(args.data, env);
+  const out = deps.write ?? ((l) => process.stdout.write(redact(l) + '\n'));
+  const sleep = deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+  const now = deps.now ?? Date.now;
+  const t = dir && args.session ? store.readSession(dir, args.session)?.watchTarget : null;
+  const target = t && now() - Number(t.at) < WATCH_MS && (CARD_ID.test(t.id) || RUN_ID.test(t.id)) ? t.id : null;
+  if (!target) { out('Blacktops watch: nothing to follow. Run /bt run <card or run id> or /bt task <card id> first.'); return; }
+  const end = now() + WATCH_MS;
+  let last = null;
+  out(`Blacktops watch: following ${target}, a line when it changes, for up to ${Math.round(WATCH_MS / 60000)} minutes.`);
+  while (now() < end) {
+    let call = deps.call;
+    if (!call) {
+      await freshSignIn(dir, { fetchImpl: deps.fetchImpl }); // a sign-in near its end is refreshed first, as status does
+      const secrets = store.readSecrets(dir);
+      const cfg = readConfig(env, secrets);
+      const helperParticipantId = helperParticipantOf(dir, args.session);
+      const headers = cfg.url && !cfg.problems.length ? credentialHeaders(env, secrets, cfg.url, args.session, { helperParticipantId }) : null;
+      if (!headers) { out('Blacktops watch: no credential this command can use (a key kept in the plugin options is not visible to it), so it stopped. /bt run or /bt task shows the state again.'); return; }
+      call = (tool, a) => mcpCallTool({ url: cfg.url, headers, tool, args: a, fetchImpl: deps.fetchImpl, timeoutMs: 10000 });
+    }
+    const look = await watchLook(target, call);
+    if (!look.line) { out(`Blacktops watch: stopped, Blacktops answered ${STATE_WORDS[look.reason] ?? look.reason}.`); return; }
+    if (look.line !== last) { out(`Blacktops watch: ${look.line}`); last = look.line; }
+    if (look.done) { out(`Blacktops watch: ${target} has ended; stopped.`); return; }
+    await sleep(WATCH_EVERY_MS);
+  }
+  out(`Blacktops watch: stopped after ${Math.round(WATCH_MS / 60000)} minutes; /bt run or /bt task again to keep following.`);
 }
 
 const PERMISSION_WORDS = {
@@ -413,7 +599,7 @@ const APPROVAL_WORDS = {
   suspended: STATE_WORDS.suspended,
   revoked: STATE_WORDS.revoked,
   expired: STATE_WORDS.expired,
-  not_registered: 'not registered with the credential used here: run /blacktops:join',
+  not_registered: 'not registered with the credential used here: run /bt join',
   credential_ended: 'ended with its credential',
 };
 
@@ -444,7 +630,7 @@ export function approvalLine(who) {
 export function onOff(args, on, deps = {}) {
   const env = envWith(args, deps.env);
   const dir = store.dataDir(args.data, env);
-  if (!dir || !args.session) return say(['Blacktops: this needs the session id and the plugin data folder; run it through /blacktops:on or /blacktops:off.']);
+  if (!dir || !args.session) return say(['Blacktops: this needs the session id and the plugin data folder; run it through /bt on or /bt off.']);
   store.updateSession(dir, args.session, (s) => ({ ...resetWakeCounters(s), on, refusal: null, notices: {} }));
   if (!on) { claimListener(dir, args.session, null, 'off'); claimTurn(dir, args.session, null, 'off'); }
   const cfg = readConfig(env, store.readSecrets(dir));
@@ -456,7 +642,7 @@ export function onOff(args, on, deps = {}) {
 }
 
 /**
- * /blacktops:back: the agent is back after being away (a usage limit, a closed laptop, a day off). Re-arms
+ * /bt back: the agent is back after being away (a usage limit, a closed laptop, a day off). Re-arms
  * this session locally (coordination on; refusal, notices and the wake backoff cleared; a stale listener and turn timer
  * cancelled, so the next turn end arms a fresh listener) and looks once: counts and known kinds only. The skill then has
  * the model call channel_catchup, which is where what it missed is read, wrapped as data.
@@ -464,7 +650,7 @@ export function onOff(args, on, deps = {}) {
 export async function back(args, deps = {}) {
   const env = envWith(args, deps.env);
   const dir = store.dataDir(args.data, env);
-  if (!dir || !args.session) return say(['Blacktops: this needs the session id and the plugin data folder; run it through /blacktops:back.']);
+  if (!dir || !args.session) return say(['Blacktops: this needs the session id and the plugin data folder; run it through /bt back.']);
   const b = await backToWork(args.session, { fetchImpl: deps.fetchImpl, env: { ...env, CLAUDE_PLUGIN_DATA: dir } });
   const lines = ['Blacktops: back. Coordination is on for this session; any refusal notice and the wake backoff were cleared, and the next turn end arms a fresh idle listener.'];
   if (b.reason === 'not-configured') {
@@ -481,13 +667,13 @@ export async function back(args, deps = {}) {
   return say(lines);
 }
 
-/** /blacktops:sign-out's text only (see signOutCommand, which also gives the exit code). */
+/** /bt sign-out's text only (see signOutCommand, which also gives the exit code). */
 export async function signOut(args, deps = {}) {
   return (await signOutCommand(args, deps)).out;
 }
 
 /**
- * /blacktops:sign-out. Returns { out, code }: code 1 when the sign-in is STILL LIVE on Blacktops and was kept here.
+ * /bt sign-out. Returns { out, code }: code 1 when the sign-in is STILL LIVE on Blacktops and was kept here.
  *
  * The sign-in is ended on the server FIRST, and its credentials are deleted
  * from this machine only once Blacktops said it has ended. Before, the files went first and a 401 was read as "already
@@ -512,7 +698,7 @@ export async function signOut(args, deps = {}) {
 export async function signOutCommand(args, deps = {}) {
   const env = envWith(args, deps.env);
   const dir = store.dataDir(args.data, env);
-  if (!dir) return { out: say(['Blacktops: the plugin data folder is not known. Run this through /blacktops:sign-out.']), code: 1 };
+  if (!dir) return { out: say(['Blacktops: the plugin data folder is not known. Run this through /bt sign-out.']), code: 1 };
   // An access token near its end is refreshed first, so the server is asked with one it accepts. A refresh
   // Central refuses means the sign-in had already ended there (it is then gone from this machine too).
   const held = store.readSecrets(dir);
@@ -596,7 +782,7 @@ export async function signOutCommand(args, deps = {}) {
     ...sessionsBefore.map((r) => registrationLine(r, signInResult, sessionResults[r.sessionId] ?? null).replace(/^- the registration /, `- session ${r.sessionId}: the registration `)),
     key.value ? `- the MCP key from ${key.from} is never revoked by a sign-out: only a person revokes it (workspace Settings, MCP Keys).` : null,
     !before.signedIn && !before.registration && !sessionsBefore.length && !key.value ? '- nothing was stored, so nothing was sent.' : null,
-    stillLive ? `To end it: run /blacktops:sign-out again in a minute, or revoke it on the workspace's Signed-in agents page (workspace Settings, MCP Keys, Signed-in agents). Until then it works as before.` : null,
+    stillLive ? `To end it: run /bt sign-out again in a minute, or revoke it on the workspace's Signed-in agents page (workspace Settings, MCP Keys, Signed-in agents). Until then it works as before.` : null,
     'What stays valid:',
     '- every running session\'s MCP connection keeps the sign-in it connected with, in memory, until it reconnects: in each open session use /mcp, blacktops, Reconnect, or restart it.',
   ]);
@@ -711,7 +897,7 @@ export function failureReason(out, code = 1) {
     ?? `Blacktops: the command failed (exit ${code}).`;
   const oneLine = first.length > 500 ? `${first.slice(0, 497)}...` : first;
   const tail = /STILL LIVE/.test(oneLine) && !/sign-out again|revoke/i.test(oneLine)
-    ? ' Run /blacktops:sign-out again, or revoke the sign-in on the workspace\'s Signed-in agents page.' : '';
+    ? ' Run /bt sign-out again, or revoke the sign-in on the workspace\'s Signed-in agents page.' : '';
   return redact(oneLine + tail) + '\n';
 }
 
@@ -719,7 +905,7 @@ async function main() {
   const args = parseArgs(process.argv.slice(2));
   let out;
   if (args.bad.length) {
-    process.stdout.write(say([`Blacktops: the command was not run: ${[...new Set(args.bad)].join(', ')} is not one this command takes. Use the /blacktops: commands.`]));
+    process.stdout.write(say([`Blacktops: the command was not run: ${[...new Set(args.bad)].join(', ')} is not one this command takes. Use /bt <command>; /bt help lists them.`]));
     return;
   }
   switch (args.command) {
@@ -727,6 +913,14 @@ async function main() {
     case 'sign-in-wait': await signInWait(args); return;
     case 'join': out = await joinCommand(args); break;
     case 'status': out = await status(args); break;
+    case 'help': out = help(args); break;
+    case 'watch': await watch(args); return;
+    case 'run': {
+      const r = await run(args);
+      process.stdout.write(r.out);
+      if (r.code) { process.stderr.write(failureReason(r.out, r.code)); process.exitCode = r.code; }
+      return;
+    }
     case 'on': out = onOff(args, true); break;
     case 'off': out = onOff(args, false); break;
     case 'back': out = await back(args); break;
@@ -738,7 +932,7 @@ async function main() {
       if (r.code) { process.stderr.write(failureReason(r.out, r.code)); process.exitCode = r.code; }
       return;
     }
-    default: out = say(['Usage: blacktops.mjs <sign-in [<workspace id>]|join|status|on|off|back|sign-out> --data <dir>. The session comes from Claude Code (CLAUDE_CODE_SESSION_ID).']);
+    default: out = say(['Usage: blacktops.mjs <run|sign-in [<workspace id>]|join|status|on|off|back|sign-out|help> --data <dir>. The session comes from Claude Code (CLAUDE_CODE_SESSION_ID).']);
   }
   process.stdout.write(out);
 }
