@@ -1,7 +1,7 @@
 {
   "name": "blacktops",
   "displayName": "Blacktops",
-  "version": "0.8.2",
+  "version": "0.8.3",
   "description": "Connects Claude Code to a Blacktops workspace: its MCP tools (Channels, claims, cards), the standing instructions runner-hosted agents get, and a skill for working a card.",
   "author": { "name": "Blacktops", "email": "support@blacktops.ai", "url": "https://blacktops.ai" },
   "homepage": "https://blacktops.ai",

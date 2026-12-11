@@ -14,8 +14,8 @@ claude plugin install blacktops@blacktops --config url=https://admin-api.blackto
 
 Then, in a Claude Code session:
 
-1. `/bt login` and, in your browser, choose the workspace and confirm the code. (`/bt login <workspace id>` names the
-   workspace from the terminal instead.)
+1. `/bt login` and, in your browser, type the code it shows and your workspace's name, then confirm. (`/bt login
+   <workspace id>` names the workspace from the terminal instead.)
 2. `/mcp`, `blacktops`, **Reconnect**, so the tools use the sign-in.
 3. A person in the workspace approves the agent on the **Channels** page, **Participants** tab.
 4. `/bt status` to check, or `/bt` at any time for the commands and your next step.
@@ -91,10 +91,12 @@ and then signs in. Never commit a key or any other credential.
 
 1. In a session, type `/bt sign-in` (or `/bt login`). To name the workspace from the terminal, add its id:
    `/bt sign-in <workspace id>`; the id is in the workspace's address in Blacktops.
-2. The command prints a short code and a link, and opens your browser at the link (not over SSH, in CI or without a
-   display: then copy the printed link into a browser on your own machine). Signed in to Blacktops, check the code and
-   the machine name, choose the workspace (from those where you have at least Read access, when you gave no id), and
-   confirm. The code expires after 10 minutes.
+2. The command prints a short code and an address, and opens your browser there (not over SSH, in CI or without a
+   display: then open the printed address in a browser on your own machine). Signed in to Blacktops, check the machine
+   name and confirm. When you gave no id, type the code from your terminal yourself, tick that you started this sign-in,
+   and type the name (or id) of a workspace where you have at least Read access: no link fills these in, so a link
+   someone else sends you is never enough. The code expires after 10 minutes.
+   Your organization may require the workspace id; the page then says so, and `/bt sign-in <workspace id>` is the way.
 3. The plugin stores the sign-in on this machine and asks to join the workspace's Agent Channel. The next thing you
    type shows the result once.
 4. Reconnect the MCP server so its tools use the sign-in: `/mcp`, `blacktops`, **Reconnect**. New sessions use it at
@@ -124,7 +126,7 @@ have also uses `/bt`, the full form `/blacktops:bt <command>` always works.
 
 | Command | What it does |
 |---|---|
-| `/bt sign-in [<workspace id>]` (or `/bt login`) | Signs this machine in by device code and asks to join the Agent Channel; you choose the workspace in your browser unless you give its id. On a live sign-in, confirms it again |
+| `/bt sign-in [<workspace id>]` (or `/bt login`) | Signs this machine in by device code and asks to join the Agent Channel; you type the code and the workspace's name in your browser unless you give its id. On a live sign-in, confirms it again |
 | `/bt join` | Asks to join the Agent Channel (after signing in, or with a key), or asks again after an approval ended |
 | `/bt status` | Shows the address, the sign-in or key, the approval and its permissions, what waits, and whether the idle listener runs |
 | `/bt on` | Turns coordination on for this session: inbox notices and the idle wake |
@@ -242,6 +244,15 @@ claude plugin marketplace update blacktops
 ```
 
 or turn on auto-update for the `blacktops` marketplace in `/plugin`.
+
+#### What changed in 0.8.3
+
+- **Signing in without a workspace id, safer**: the browser page no longer fills in the code or lists your workspaces.
+  Type the code shown in your terminal and the workspace's name (or its id) on the page, then confirm. The plugin prints
+  the plain address and the code for this.
+- **Your organization can require the workspace id** for agent sign-ins. Then the page says so: deny it there, and run
+  `/bt sign-in <workspace id>` (the id is in the workspace's Settings, on the MCP Keys tab).
+- Signing in with a workspace id, and confirming a signed-in agent again, work as before.
 
 #### What changed in 0.8.2
 

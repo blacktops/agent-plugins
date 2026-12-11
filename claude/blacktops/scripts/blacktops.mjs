@@ -108,8 +108,8 @@ export async function signIn(args, deps = {}) {
       }
     }
   }
-  // With no id typed (and no live sign-in to renew), the sign-in starts without a workspace: the person chooses it on the
-  // page that opens, from their own workspaces. Blacktops writes it; this machine never chooses.
+  // With no id typed (and no live sign-in to renew), the sign-in starts without a workspace: the person types it on the
+  // page that opens (its name or id, among their own workspaces). Blacktops writes it; this machine never chooses.
   if (!cfg.url) return say([`Blacktops: set the MCP address first (${cfg.problems.filter((p) => p.includes('address')).join('; ') || 'no MCP address is set'}): \`claude plugin configure blacktops@blacktops\` or the environment variable BLACKTOPS_MCP_URL.`]);
   const base = apiBase(cfg.url, env);
   // The sign-in is kept for the origin that issues it and sent only there, so the API must be that same origin,
@@ -138,6 +138,24 @@ export async function signIn(args, deps = {}) {
   if (spawnImpl) startPoller(dir, env, spawnImpl);
   const link = start.verificationUriComplete ?? start.verificationUri;
   const opened = spawnImpl ? openBrowser(link, { verificationUri: start.verificationUri, env, platform: deps.platform, spawnImpl }).opened : false;
+  // A sign-in without a workspace gets no link with the code from a current server: the person types the code and the
+  // workspace on the plain page, so a link someone else sent can never be enough. An older server still sends the link.
+  if (!workspaceId && !start.verificationUriComplete) {
+    const page = start.verificationUri ?? 'the address Blacktops shows for device sign-in';
+    return say([
+      renewNote,
+      'Blacktops sign-in started.',
+      opened
+        ? `1. Your browser should have opened ${page}; if it did not (or you are on another machine, for example over SSH), open it yourself. Type the code ${start.userCode} there: this sign-in names no workspace, so there is no link that fills the code in.`
+        : `1. Open ${page} and type the code ${start.userCode}: this sign-in names no workspace, so there is no link that fills the code in.`,
+      `2. Check that the page names this machine (${store.machineLabel()}), tick that you started this sign-in, type the name (or id) of the workspace this agent works in, then press Confirm. The code is good for ${Math.round(start.expiresIn / 60)} minutes.`,
+      CODE_WARNING,
+      '3. Nothing here waits for you: when you have confirmed, the plugin stores the sign-in and asks to join the workspace\'s Agent Channel. A person with Manage on the workspace then approves this agent on the Channels page, Participants tab.',
+      'If the page says your organization requires the workspace id, deny it there and run /bt sign-in <workspace id> instead (the id is in the workspace\'s Settings, MCP Keys tab).',
+      'Then run /bt status to see where it stands, and reconnect the MCP server (/mcp, blacktops, Reconnect) or start a new session so the tools use the sign-in.',
+      'Coordination is on for this session.',
+    ]);
+  }
   return say([
     renewNote,
     'Blacktops sign-in started.',
@@ -421,7 +439,7 @@ export async function status(args, deps = {}) {
 
 /** The commands, in the order a person meets them. `help` prints this list. */
 export const COMMAND_HELP = [
-  ['sign-in [<workspace id>] (or login)', 'Sign this machine in (a code to confirm in your browser, where you choose the workspace unless you give its id) and ask to join the Agent Channel. On a live sign-in, confirm this agent again.'],
+  ['sign-in [<workspace id>] (or login)', 'Sign this machine in (a code to type in your browser, where you type the workspace\'s name unless you give its id) and ask to join the Agent Channel. On a live sign-in, confirm this agent again.'],
   ['join', 'Ask to join the Agent Channel (after signing in, or with an MCP key), or ask again after an approval ended.'],
   ['status', 'Where this machine and session stand: address, sign-in or key, approval and permissions, inbox, idle listener.'],
   ['on', 'Turn coordination on for this session: inbox notices and the idle wake.'],
@@ -465,7 +483,7 @@ export function help(args, deps = {}, before = null) {
   lines.push(`- Coordination in this session: ${on ? 'on' : 'off'}.`);
   let next;
   if (!cfg.url) next = 'set the MCP address: `claude plugin configure blacktops@blacktops` (the workspace\'s Settings, MCP Keys tab shows it), then start a new session.';
-  else if (!signedInHere && !key.value) next = 'sign in: /bt sign-in, and choose the workspace in your browser (or /bt sign-in <workspace id>; the id is in the workspace\'s address in Blacktops). A key in the plugin options also works: then /bt join.';
+  else if (!signedInHere && !key.value) next = 'sign in: /bt sign-in, and type the code and the workspace\'s name in your browser (or /bt sign-in <workspace id>; the id is in the workspace\'s address in Blacktops). A key in the plugin options also works: then /bt join.';
   else if (cfg.problems.length) next = `fix the set-up: ${cfg.problems.join('; ')}.`;
   else if (!on) next = '/bt on to hear about the inbox in this session, or /bt status to see the approval.';
   else next = '/bt status to see the approval and what waits. If the tools are missing, reconnect the MCP server: /mcp, blacktops, Reconnect.';
