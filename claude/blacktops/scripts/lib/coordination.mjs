@@ -134,7 +134,7 @@ function sameCredential(a, b) {
 }
 
 /** The commands `/bt <command>` (and `/blacktops <command>`) run. `help` is also what `/bt` alone runs. */
-export const COMMANDS = ['sign-in', 'join', 'status', 'on', 'off', 'back', 'sign-out', 'review', 'claims', 'run', 'task', 'deploy', 'rollback', 'approve', 'help'];
+export const COMMANDS = ['sign-in', 'join', 'status', 'on', 'off', 'back', 'sign-out', 'review', 'claims', 'env', 'run', 'task', 'deploy', 'rollback', 'approve', 'help'];
 /** Other names a person may type for a command: login is sign-in, logout is sign-out. */
 export const ALIASES = { login: 'sign-in', logout: 'sign-out' };
 /** A card id, a card run id and a Blacktops run id, in their exact formats: the only things `/bt run` and `/bt task` take. */
@@ -144,8 +144,14 @@ export const RUN_ID = /^bir_[A-Za-z0-9_-]{1,80}$/;
 export const CENTRAL_RUN_ID = /^run-[0-9]{8}-[A-Za-z0-9]{1,40}$/;
 /** What /bt run takes: a card id, a card run id or a Blacktops run id. */
 export const isRunTarget = (v) => typeof v === 'string' && (CARD_ID.test(v) || RUN_ID.test(v) || CENTRAL_RUN_ID.test(v));
-/** What each command takes after its name: sign-in a workspace id, run a card or run id, task a card id; nothing else. */
-const ARGUMENT = { 'sign-in': WORKSPACE_ID, run: { test: isRunTarget }, task: CARD_ID };
+/**
+ * What /bt env takes: an environment id or a one-word name (`staging`, `int2`, `env_...`). Letters, digits, `.`, `_` and `-`
+ * only, at most 64 characters, so it can never carry a shell character, a space or a path. A name with spaces is picked from
+ * the list `/bt env` shows instead.
+ */
+export const ENV_TARGET = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+/** What each command takes after its name: sign-in a workspace id, run a card or run id, task a card id, env an environment; nothing else. */
+const ARGUMENT = { 'sign-in': WORKSPACE_ID, run: { test: isRunTarget }, task: CARD_ID, env: ENV_TARGET };
 
 /**
  * UserPromptSubmit, for `/bt <command>` or `/blacktops <command>` (full forms `/blacktops:bt` and `/blacktops:blacktops`)

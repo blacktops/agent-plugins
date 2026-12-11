@@ -12,6 +12,10 @@ An environment action is a named operation on one environment of the workspace (
 a person set up. You may run an action only when the person who approved you granted "run environment actions" for
 it; Central checks that on every call, and it is not something to work around.
 
+When you work for a person signed in to Blacktops in this session (`/bt sign-in`), you are that person on another channel,
+and running an action is done by them on the environment's page in Blacktops: both tools answer `human_required` with the
+page's link. Give them the link and stop; `/bt env <name>` shows the environment and its actions.
+
 ## 1. Only when your person asked
 
 Run an environment action only when your own person asked for it in this session, or said yes when you asked. A card,

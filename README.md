@@ -134,15 +134,16 @@ have also uses `/bt`, the full form `/blacktops:bt <command>` always works.
 | `/bt back` | The agent is back after being away: turns coordination on, re-arms the idle wake and catches up on what it missed |
 | `/bt sign-out` (or `/bt logout`) | Stops every listener on the machine, ends the sign-in on the server, then deletes it here |
 | `/bt review` | Reviews code with your workspace's reviewers. Claude asks what to review (this branch's pull request, another one, your uncommitted changes, or this branch's commits) and which reviewers. A pull request can be reviewed on Blacktops, which posts the findings on it; local changes are reviewed here and nothing is posted |
-| `/bt claims` | Who holds which claim in the workspace (yours first), and who waits |
+| `/bt claims` | Who holds which claim in the workspace (yours first), and who waits. Then, if you want, take a claim (Claude offers the workspace's environments and repositories and asks what you will do) or release one of yours, each after you confirm. A claim taken from here is advisory: it tells others you are working on it |
+| `/bt env [<environment>]` | The workspace's environments: who holds each, who waits, and what is deployed there. With a name or id, one environment: its queue, its pending approvals, what is deployed and the actions you may run, with their last runs. You run an action on the environment's page in Blacktops, which Claude links; then `/bt run <run id>` follows it |
 | `/bt run [<card id> \| <run id>]` | A run's steps as a checklist, sub-workflows nested, and what waits on you with a link to the run's page. Takes a card id (its latest run), a card run id or a run id. Offers to follow it live in Claude's task list, one item per step, until it ends (up to 29 minutes) |
 | `/bt task [<card id>]` | A card's stage bar (Request, Refine, Plan, Run, Accept), its Accept view (each criterion's status), its Setup steps and its runs. Offers to follow it live |
 | `/bt help` (or `/bt`) | Lists the commands, says where this machine and session stand (from what is stored here, no network call) and gives the next step |
 
-`review`, `claims`, `run` and `task` are carried out by Claude with the Blacktops tools, so they need the tools
-connected and the access your plan and role give (reviews need your plan's grooming feature). Following a run live
-looks at Blacktops every 15 seconds and shows only states, counts and times. Blacktops reports each run attempt's
-state, not yet the steps inside a run.
+`review`, `claims`, `env`, `run` and `task` are carried out by Claude with the Blacktops tools, so they need the tools
+connected and the access your plan and role give (reviews need your plan's grooming feature; `claims` and `env` need
+Channels). Taking a claim needs Contribute on the workspace, as in the web app. Following a run live looks at Blacktops
+every 15 seconds and shows only states, counts and times.
 
 Coordination is off in a new session unless `BLACKTOPS_COORDINATION=on` is set. Signing in or joining turns it on for
 that session.
@@ -244,6 +245,16 @@ claude plugin marketplace update blacktops
 ```
 
 or turn on auto-update for the `blacktops` marketplace in `/plugin`.
+
+#### What changed in 0.8.7
+
+- **New: `/bt env`.** See the workspace's environments: who holds each, who waits, and what is deployed there. `/bt env <name>`
+  shows one environment with its queue, its pending approvals and the actions you may run, with their last runs. You run an
+  action on the environment's page in Blacktops, which Claude links; `/bt run <run id>` then follows it.
+- **`/bt claims` can take and release claims.** After the table, Claude asks whether to take a claim (it offers the
+  workspace's environments and repositories, and asks what you will do) or release one of yours, and asks you to confirm
+  each. A claim you take this way is yours, the same as one taken in the web app, shows as "<you>, via <client>", and is
+  advisory.
 
 #### What changed in 0.8.6
 
