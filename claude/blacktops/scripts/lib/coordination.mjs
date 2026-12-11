@@ -137,11 +137,15 @@ function sameCredential(a, b) {
 export const COMMANDS = ['sign-in', 'join', 'status', 'on', 'off', 'back', 'sign-out', 'review', 'claims', 'run', 'task', 'deploy', 'rollback', 'approve', 'help'];
 /** Other names a person may type for a command: login is sign-in, logout is sign-out. */
 export const ALIASES = { login: 'sign-in', logout: 'sign-out' };
-/** A card id and a card run id, in their exact formats: the only things `/bt run` and `/bt task` take. */
+/** A card id, a card run id and a Blacktops run id, in their exact formats: the only things `/bt run` and `/bt task` take. */
 export const CARD_ID = /^ci_[A-Za-z0-9_-]{1,80}$/;
 export const RUN_ID = /^bir_[A-Za-z0-9_-]{1,80}$/;
+/** A Blacktops run id (`run-20261210-1a2b3c4d`), as the run page names it: any run, not only a card's. */
+export const CENTRAL_RUN_ID = /^run-[0-9]{8}-[A-Za-z0-9]{1,40}$/;
+/** What /bt run takes: a card id, a card run id or a Blacktops run id. */
+export const isRunTarget = (v) => typeof v === 'string' && (CARD_ID.test(v) || RUN_ID.test(v) || CENTRAL_RUN_ID.test(v));
 /** What each command takes after its name: sign-in a workspace id, run a card or run id, task a card id; nothing else. */
-const ARGUMENT = { 'sign-in': WORKSPACE_ID, run: { test: (v) => CARD_ID.test(v) || RUN_ID.test(v) }, task: CARD_ID };
+const ARGUMENT = { 'sign-in': WORKSPACE_ID, run: { test: isRunTarget }, task: CARD_ID };
 
 /**
  * UserPromptSubmit, for `/bt <command>` or `/blacktops <command>` (full forms `/blacktops:bt` and `/blacktops:blacktops`)

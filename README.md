@@ -135,8 +135,8 @@ have also uses `/bt`, the full form `/blacktops:bt <command>` always works.
 | `/bt sign-out` (or `/bt logout`) | Stops every listener on the machine, ends the sign-in on the server, then deletes it here |
 | `/bt review` | Reviews code with your workspace's reviewers. Claude asks what to review (this branch's pull request, another one, your uncommitted changes, or this branch's commits) and which reviewers. A pull request can be reviewed on Blacktops, which posts the findings on it; local changes are reviewed here and nothing is posted |
 | `/bt claims` | Who holds which claim in the workspace (yours first), and who waits |
-| `/bt run [<card id> \| <run id>]` | A card's runs and their state, with a progress bar. Offers to follow the run live in Claude's task list until it ends (up to 29 minutes) |
-| `/bt task [<card id>]` | A card's Setup steps (refine, plan, criteria, ...) as a checklist, and its runs. Offers to follow it live |
+| `/bt run [<card id> \| <run id>]` | A run's steps as a checklist, sub-workflows nested, and what waits on you with a link to the run's page. Takes a card id (its latest run), a card run id or a run id. Offers to follow it live in Claude's task list, one item per step, until it ends (up to 29 minutes) |
+| `/bt task [<card id>]` | A card's stage bar (Request, Refine, Plan, Run, Accept), its Accept view (each criterion's status), its Setup steps and its runs. Offers to follow it live |
 | `/bt help` (or `/bt`) | Lists the commands, says where this machine and session stand (from what is stored here, no network call) and gives the next step |
 
 `review`, `claims`, `run` and `task` are carried out by Claude with the Blacktops tools, so they need the tools
@@ -244,6 +244,15 @@ claude plugin marketplace update blacktops
 ```
 
 or turn on auto-update for the `blacktops` marketplace in `/plugin`.
+
+#### What changed in 0.8.6
+
+- **`/bt run` shows the steps inside a run.** The steps come as a checklist, with each sub-workflow's steps nested under
+  it, and anything waiting on you (a review or an approval) with a link to the run's page, where you decide it. `/bt run`
+  also takes a run id (`run-...`) from the run's page.
+- **`/bt task` shows the task's stage bar and its Accept view**: Request, Refine, Plan, Run and Accept, and each acceptance
+  criterion's status.
+- **Following live ticks one item per step** in Claude's task list as the steps finish.
 
 #### What changed in 0.8.5
 

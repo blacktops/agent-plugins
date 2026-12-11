@@ -18,7 +18,7 @@ import { readConfig, apiBase, inboxUrl, signOutUrl, credentialHeaders, describeH
 import { deviceStart, devicePoll, nextInterval, inbox, signOutRemote, revokeWithRefreshToken, mcpCallTool, count, isoOrNull } from './lib/central.mjs';
 import { redact, STATE_WORDS, describeKinds, CODE_WARNING, renewedNotice, refusalNotice, MORE_ACCESS_LINE } from './lib/notices.mjs';
 import { join, registrationMatches } from './lib/join.mjs';
-import { claimListener, readListener, claimTurn, resetWakeCounters, backToWork, helperParticipantOf, SIGN_IN_REQUEST_MS, COMMANDS as PERSON_COMMANDS, CARD_ID, RUN_ID } from './lib/coordination.mjs';
+import { claimListener, readListener, claimTurn, resetWakeCounters, backToWork, helperParticipantOf, SIGN_IN_REQUEST_MS, COMMANDS as PERSON_COMMANDS, CARD_ID, RUN_ID, CENTRAL_RUN_ID, isRunTarget } from './lib/coordination.mjs';
 import { credentialIdentity, speakingRegistration, perSessionMode } from './lib/config.mjs';
 import { isMain } from './lib/hook.mjs';
 import { freshSignIn, isPair, renewNow, withoutRenewalState, refreshBase } from './lib/refresh.mjs';
@@ -471,8 +471,8 @@ export const COMMAND_HELP = [
   ['sign-out (or logout)', 'Stop every listener on this machine, end the sign-in on Blacktops, then delete it here.'],
   ['review', 'Review code with the workspace\'s reviewers: choose what (a pull request, your uncommitted changes, recent commits) and who.'],
   ['claims', 'Who holds which claim in this workspace (yours first), and who waits.'],
-  ['run [<card id> | <run id>]', 'A card\'s runs and their state; offers to follow a run live until it ends.'],
-  ['task [<card id>]', 'A card\'s Setup steps (refine, plan, criteria, ...) and its runs; offers to follow it live.'],
+  ['run [<card id> | <run id>]', 'A run\'s steps as a checklist (sub-workflows nested) and what waits on you, with its page; offers to follow it live, a task-list item per step.'],
+  ['task [<card id>]', 'A card\'s stage bar, its Accept view, its Setup steps and its runs; offers to follow it live.'],
   ['deploy', 'Deploy an app release to an environment: pick them here, then confirm on the page Blacktops opens in your browser.'],
   ['rollback', 'Roll an app deployment back to an earlier release: pick it here, then confirm on the page Blacktops opens.'],
   ['approve', 'Decide a review waiting on you (approve or deny): pick it here, then decide on the page Blacktops opens.'],
@@ -538,7 +538,7 @@ export async function run(args, deps = {}) {
   if (!fresh) return { out: help(args, deps, HOOK_DID_NOT_RUN) };
   if (req.problem === 'unknown') return { out: help(args, deps, 'Blacktops: that is not a Blacktops command, so nothing was run.') };
   if (req.problem === 'extra') return { out: help(args, deps, 'Blacktops: too much after the command, so nothing was run. Only sign-in (a workspace id), run (a card or run id) and task (a card id) take one thing after it.') };
-  if (req.problem === 'bad-id') return { out: help(args, deps, 'Blacktops: that is not a card id (ci_...) or a card run id (bir_...), so nothing was run.') };
+  if (req.problem === 'bad-id') return { out: help(args, deps, 'Blacktops: that is not a card id (ci_...), a card run id (bir_...) or a run id (run-...), so nothing was run. /bt task takes a card id only.') };
   const sub = { ...args, command: req.command };
   switch (PERSON_COMMANDS.includes(req.command) ? req.command : 'help') {
     case 'sign-in': return { out: await signIn(sub, deps) };
@@ -562,7 +562,7 @@ export async function run(args, deps = {}) {
 export function agentCommand(args, req, deps = {}) {
   const env = envWith(args, deps.env);
   const dir = store.dataDir(args.data, env);
-  const target = typeof req.target === 'string' && (CARD_ID.test(req.target) || RUN_ID.test(req.target)) ? req.target : null;
+  const target = isRunTarget(req.target) ? req.target : null;
   if (dir && args.session && target && (req.command === 'run' || req.command === 'task')) {
     store.updateSession(dir, args.session, (s) => ({ ...s, watchTarget: { id: target, at: Date.now() } }));
   }
@@ -658,8 +658,43 @@ const WATCH_END_STATUSES = ['Done', 'Blocked', 'Archived', 'Review'];
 const word = (v) => (typeof v === 'string' && /^[A-Za-z][A-Za-z _-]{0,39}$/.test(v) ? v : null);
 const when = (v) => (typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString().slice(11, 19) + 'Z' : null);
 
-/** One line of state for a card (ci_) or a card run (bir_): only state words, counts, numbers and times. */
+/** A run's statuses that end it (a run, not a card: a card's are WATCH_END_STATUSES). */
+const RUN_END_STATUSES = ['completed', 'failed', 'cancelled', 'error', 'dismissed'];
+/** A run's statuses that wait on a person (a review or an approval gate; deciding is on the run's page). */
+const RUN_GATE_STATUSES = ['awaiting_approval', 'awaiting_environment_approval'];
+const stepCount = (v) => (Number.isInteger(v) && v >= 0 && v < 1e6 ? v : null);
+
+/**
+ * The step counts of a run_get_steps answer, or null when the answer is not one (an older server, a
+ * refusal, a card with no run yet). Only the run's status word, counts and seconds: never a step's label, node id, reason or
+ * any other text the workflow or a model wrote. The agent reads the steps themselves with run_get_steps.
+ */
+export function stepCounts(r) {
+  const j = r?.ok ? r.json : null;
+  if (!j || typeof j !== 'object' || Array.isArray(j) || typeof j.error === 'string' || stepCount(j.steps_total) === null) return null;
+  const by = j.step_counts && typeof j.step_counts === 'object' && !Array.isArray(j.step_counts) ? j.step_counts : {};
+  const n = (k) => stepCount(by[k]) ?? 0;
+  const status = word(j.status) ?? 'unknown';
+  const total = j.steps_total;
+  const parts = [`run ${status}`, `${n('done')} of ${total} step${total === 1 ? '' : 's'} done`];
+  if (n('running')) parts.push(`${n('running')} running`);
+  if (n('failed')) parts.push(`${n('failed')} failed`);
+  if (n('skipped')) parts.push(`${n('skipped')} skipped`);
+  if (typeof j.total_seconds === 'number' && Number.isFinite(j.total_seconds) && j.total_seconds >= 0) parts.push(`${Math.round(j.total_seconds)} s`);
+  if (RUN_GATE_STATUSES.includes(status)) parts.push('waiting on you (decide on the run page)');
+  return { text: parts.join(', '), status, ended: RUN_END_STATUSES.includes(status) };
+}
+
+/**
+ * One line of state for a card (ci_), a card run (bir_) or a run (run-...): only state words, counts, numbers and times.
+ * The steps come from run_get_steps; a server without it gives the attempt's outcome as before.
+ */
 export async function watchLook(target, call) {
+  if (CENTRAL_RUN_ID.test(target) || RUN_ID.test(target)) {
+    const steps = stepCounts(await call('run_get_steps', { run_id: target, steps_limit: 1 }));
+    if (steps) return { line: `${target}: ${steps.text}`, done: steps.ended };
+    if (CENTRAL_RUN_ID.test(target)) return { line: null, reason: 'not_found' };
+  }
   if (RUN_ID.test(target)) {
     const r = await call('kanban_get_run', { run_id: target });
     if (!r.ok) return { line: null, reason: r.reason ?? 'refused' };
@@ -673,6 +708,8 @@ export async function watchLook(target, call) {
   const item = await call('kanban_get_item', { item_id: target });
   if (!item.ok) return { line: null, reason: item.reason ?? 'refused' };
   const status = word(item.json?.status) ?? 'unknown';
+  const counted = stepCounts(await call('run_get_steps', { run_id: target, steps_limit: 1 }));
+  if (counted) return { line: `${target}: ${status}, ${counted.text}`, done: WATCH_END_STATUSES.includes(status) };
   const runs = await call('kanban_list_runs', { item_id: target });
   const list = runs.ok && Array.isArray(runs.json) ? runs.json : Array.isArray(runs.json?.runs) ? runs.json.runs : [];
   const latest = list.reduce((a, b) => ((Number(b?.attempt) || 0) > (Number(a?.attempt) || 0) ? b : a), null);
@@ -696,7 +733,7 @@ export async function watch(args, deps = {}) {
   const sleep = deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
   const now = deps.now ?? Date.now;
   const t = dir && args.session ? store.readSession(dir, args.session)?.watchTarget : null;
-  const target = t && now() - Number(t.at) < WATCH_MS && (CARD_ID.test(t.id) || RUN_ID.test(t.id)) ? t.id : null;
+  const target = t && now() - Number(t.at) < WATCH_MS && isRunTarget(t.id) ? t.id : null;
   if (!target) { out('Blacktops watch: nothing to follow. Run /bt run <card or run id> or /bt task <card id> first.'); return; }
   const end = now() + WATCH_MS;
   let last = null;
