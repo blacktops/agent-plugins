@@ -14,7 +14,7 @@
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { deviceStart } from './central.mjs';
-import { openBrowser } from './browser.mjs';
+import { openBrowser, webOriginOf } from './browser.mjs';
 import * as store from './store.mjs';
 
 /** The background poller of a sign-in or a renewal: `blacktops.mjs sign-in-wait --data <dir>`, detached. */
@@ -56,6 +56,8 @@ export async function beginRenewal(dir, signIn, apiBase, deps = {}) {
     verificationUriComplete: start.verificationUriComplete,
     expiresAt: new Date(now() + start.expiresIn * 1000).toISOString(), interval: start.interval,
     workspaceId: signIn.workspaceId, apiBase, mcpUrl: signIn.mcpUrl, origin: signIn.origin, startedAt: Date.now(),
+    // The web origin request pages open on (the confirmation page's origin), kept with the sign-in.
+    webOrigin: signIn.webOrigin ?? webOriginOf(start.verificationUri),
     renew: start.renew, renewsSignInId: start.renew ? (signIn.signInId ?? null) : null,
   });
   const spawnImpl = deps.spawnImpl ?? (deps.noSpawn ? null : spawn);

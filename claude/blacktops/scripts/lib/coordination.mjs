@@ -134,7 +134,7 @@ function sameCredential(a, b) {
 }
 
 /** The commands `/bt <command>` (and `/blacktops <command>`) run. `help` is also what `/bt` alone runs. */
-export const COMMANDS = ['sign-in', 'join', 'status', 'on', 'off', 'back', 'sign-out', 'review', 'claims', 'run', 'task', 'help'];
+export const COMMANDS = ['sign-in', 'join', 'status', 'on', 'off', 'back', 'sign-out', 'review', 'claims', 'run', 'task', 'deploy', 'rollback', 'approve', 'help'];
 /** Other names a person may type for a command: login is sign-in, logout is sign-out. */
 export const ALIASES = { login: 'sign-in', logout: 'sign-out' };
 /** A card id and a card run id, in their exact formats: the only things `/bt run` and `/bt task` take. */
@@ -446,6 +446,46 @@ export function inboxSeen(input, deps = {}) {
   try { ids = [...new Set((JSON.stringify(input?.tool_response ?? '').match(/aib_[A-Za-z0-9_-]{1,80}/g) || []))]; } catch { /* none */ }
   store.updateSession(ctx.dir, sid, (s) => { resetWakeCounters(s); s.lastItems = store.rememberItems(s, ids.slice(0, 20)); s.lastPullAt = new Date().toISOString(); return s; });
   return null;
+}
+
+/**
+ * PostToolUse on action_request_create: the request this session just prepared. Any answer of the tool first clears the
+ * kept request, so a refusal after an earlier request leaves nothing to open. Then the answer's JSON `request_id` field
+ * (never a scan of its text) is kept in the session's state (`actionRequest: { id, at }`) when it has the exact request id
+ * format. The id and a time only; no network call.
+ */
+export function requestMade(input, deps = {}) {
+  const ctx = context(deps);
+  const sid = input?.session_id;
+  if (!ctx.dir || !store.validSessionId(sid)) return null;
+  const id = createdRequestId(input?.tool_response);
+  const now = deps.now ? deps.now() : Date.now();
+  store.updateSession(ctx.dir, sid, (s) => ({ ...s, actionRequest: id ? { id, at: new Date(now).toISOString() } : null }));
+  return id;
+}
+
+/** The `request_id` field of an action_request_create answer (MCP text content holding JSON), when it is one; else null. */
+export function createdRequestId(response) {
+  const texts = [];
+  const visit = (v) => {
+    if (typeof v === 'string') texts.push(v);
+    else if (Array.isArray(v)) v.forEach(visit);
+    else if (v && typeof v === 'object') {
+      if (typeof v.request_id === 'string') texts.push(JSON.stringify({ request_id: v.request_id }));
+      else if (typeof v.text === 'string') texts.push(v.text);
+      else if (Array.isArray(v.content)) v.content.forEach(visit);
+    }
+  };
+  visit(response);
+  const ids = new Set();
+  for (const t of texts) {
+    let j = null;
+    try { j = JSON.parse(t); } catch { continue; }
+    if (j && typeof j === 'object' && !Array.isArray(j) && typeof j.request_id === 'string') ids.add(j.request_id);
+  }
+  if (ids.size !== 1) return null;
+  const [id] = ids;
+  return /^req_[A-Za-z0-9_-]{1,80}$/.test(id) ? id : null;
 }
 
 /** SessionEnd: mark the session ended and cancel its listener and its turn timer. No network. */

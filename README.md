@@ -245,6 +245,21 @@ claude plugin marketplace update blacktops
 
 or turn on auto-update for the `blacktops` marketplace in `/plugin`.
 
+#### What changed in 0.8.5
+
+- **`/bt deploy`, `/bt rollback` and `/bt approve`.** Ask Claude to deploy a release, roll a deployment back or decide a
+  review waiting on you. Claude asks you which one, prepares a request in Blacktops and opens its page in your browser. The
+  page shows what will happen; you confirm it there (or deny a review). Nothing happens until you do. A request lasts
+  15 minutes and works once. With no browser on this machine, the plugin prints the page's address instead. If you signed
+  in before this version, sign in again with `/bt sign-in` (or set `BLACKTOPS_WEB_URL` to Blacktops' web address) so the
+  plugin knows where to open the page.
+
+#### What changed in 0.8.4
+
+- **`/bt status` says plainly when Blacktops refuses your sign-in.** It used to open with "Signed in: yes" even then. Now it
+  says "Signed in: refused" and why: your access to the workspace changed, or the sign-in was revoked, has ended or expired.
+  Run `/bt sign-in` to sign in again.
+
 #### What changed in 0.8.3
 
 - **Signing in without a workspace id, safer**: the browser page no longer fills in the code or lists your workspaces.

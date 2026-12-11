@@ -42,6 +42,15 @@ export function allowedWebOrigin(env = process.env, verificationUri = null) {
   return page ? originOf(page) : null;
 }
 
+/**
+ * The origin of a page address (the sign-in's `verification_uri`, or BLACKTOPS_WEB_URL), or null when it
+ * is not a safe page address. Request pages open only on this origin, built by the plugin from it and a checked request id.
+ */
+export function webOriginOf(pageUrl) {
+  const safe = safePageUrl(pageUrl);
+  return safe ? originOf(safe) : null;
+}
+
 /** Why `url` may not be opened, or null when it may: it must be a safe page address on `allowedOrigin`. */
 export function urlProblem(url, allowedOrigin) {
   const safe = safePageUrl(url);

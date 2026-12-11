@@ -23,11 +23,11 @@ import { credentialIdentity, speakingRegistration, perSessionMode } from './lib/
 import { isMain } from './lib/hook.mjs';
 import { freshSignIn, isPair, renewNow, withoutRenewalState, refreshBase } from './lib/refresh.mjs';
 import { startPoller } from './lib/renew.mjs';
-import { openBrowser } from './lib/browser.mjs';
+import { openBrowser, browserProblem, webOriginOf } from './lib/browser.mjs';
 import * as store from './lib/store.mjs';
 
 const WORKSPACE_ID = /^[A-Za-z0-9_-]{1,80}$/;
-const COMMANDS = ['run', 'watch', 'sign-in', 'sign-in-wait', 'join', 'status', 'on', 'off', 'back', 'sign-out', 'help'];
+const COMMANDS = ['run', 'watch', 'open-request', 'sign-in', 'sign-in-wait', 'join', 'status', 'on', 'off', 'back', 'sign-out', 'help'];
 
 /**
  * The command line, strictly: `<command> [workspace id, sign-in only] --data <dir>`. Anything else lands in `bad` and
@@ -129,7 +129,7 @@ export async function signIn(args, deps = {}) {
     deviceCode: start.deviceCode, userCode: start.userCode, verificationUri: start.verificationUri,
     verificationUriComplete: start.verificationUriComplete,
     expiresAt: new Date(Date.now() + start.expiresIn * 1000).toISOString(), interval: start.interval,
-    workspaceId, apiBase: base, mcpUrl: cfg.url, origin: originOf(cfg.url), startedAt: Date.now(),
+    workspaceId, apiBase: base, mcpUrl: cfg.url, origin: originOf(cfg.url), webOrigin: webOriginOf(start.verificationUri), startedAt: Date.now(),
   });
   store.writeSignInStatus(dir, { state: 'waiting', workspaceId, notice: null });
   if (args.session) store.updateSession(dir, args.session, (s) => ({ ...s, on: true }));
@@ -245,6 +245,7 @@ export async function signInWait(args, deps = {}) {
         store.writeSecrets(dir, { ...latest, signIn: {
           ...kept, credential: t.credential, refreshToken: t.refreshToken, accessExpiresAt: t.accessExpiresAt,
           expiresAt: t.expiresAt ?? kept.expiresAt, role: t.role ?? kept.role, reauthorizeBy: t.reauthorizeBy ?? null,
+          webOrigin: kept.webOrigin ?? pending.webOrigin ?? null,
           renewedAt: new Date().toISOString(),
         } });
         return { p, renewed: true };
@@ -275,7 +276,7 @@ export async function signInWait(args, deps = {}) {
       // A new sign-in replaces the old one and any registration made with another credential. It is bound to the
       // origin the sign-in was started for, never to the address the server names in its answer.
       // The API address it was issued by is kept too: the refresh token is sent there and nowhere else.
-      await store.updateSecrets(dir, () => ({ signIn: { ...t, origin: pending.origin, apiBase: pending.apiBase, signedInAt: new Date().toISOString() } }));
+      await store.updateSecrets(dir, () => ({ signIn: { ...t, origin: pending.origin, apiBase: pending.apiBase, webOrigin: pending.webOrigin ?? null, signedInAt: new Date().toISOString() } }));
       store.deletePending(dir);
       if (store.signedOutSince(dir, startedAt)) {
         // The person signed out between the check above and the write: take the credential back out.
@@ -336,6 +337,22 @@ export async function joinCommand(args, deps = {}) {
   ]);
 }
 
+/**
+ * Why Central refuses the stored sign-in, in the plugin's own fixed words (never Central's text):
+ * the person's access changed, or the sign-in itself was revoked, ended or expired. Read from the inbox and whoami answers.
+ */
+export const SIGN_IN_REFUSED_WORDS = {
+  'access-changed': 'your access to this workspace changed since this sign-in was made, so Blacktops refuses it. Sign in again: /bt sign-in.',
+  'credential-refused': 'Blacktops no longer accepts this sign-in (it was revoked, has ended or expired). Sign in again: /bt sign-in.',
+};
+
+/** The refusal of the stored sign-in, from the two answers' reasons; null when neither refused it. */
+export function signInRefusal(...reasons) {
+  if (reasons.includes('access-changed')) return 'access-changed';
+  if (reasons.includes('credential-refused')) return 'credential-refused';
+  return null;
+}
+
 export async function status(args, deps = {}) {
   const env = envWith(args, deps.env);
   const dir = store.dataDir(args.data, env);
@@ -348,7 +365,10 @@ export async function status(args, deps = {}) {
   const session = args.session ? store.readSession(dir, args.session) : null;
   lines.push(`- Coordination in this session: ${session ? (session.on ? 'on' : 'off') : (store.defaultOn(env) ? 'on (from BLACKTOPS_COORDINATION)' : 'off')}.`);
   lines.push(`- Address: ${cfg.url ? describeHost(cfg.url) : 'not set'}.`);
+  // The sign-in line is settled after Central has answered below: a sign-in Central refuses never reads "Signed in: yes".
+  let signedInLine = -1;
   if (view.signedIn && cfg.signedIn) {
+    signedInLine = lines.length;
     lines.push(`- Signed in: yes, workspace ${view.signIn.workspaceId}, ${view.signIn.role ?? 'role unknown'}, until ${view.signIn.expiresAt ?? 'unknown'} (sign-in ${view.signIn.signInId}).`);
   } else if (view.signedIn) {
     lines.push(`- Signed in: to ${view.signIn.origin ? describeHost(view.signIn.origin) : 'an address this plugin version did not record'} (workspace ${view.signIn.workspaceId}), not to ${cfg.url ? describeHost(cfg.url) : 'the address set now'}. The sign-in is never sent to another address: run /bt sign-in <workspace id> again for this one.`);
@@ -410,8 +430,11 @@ export async function status(args, deps = {}) {
     lines.push(approvalLine(who));
     // The sign-in and the person's access now: refused because it changed (sign in again), or the person has more now.
     // Neither is ever acted on by itself: a sign-in is changed only by the person signing in again.
-    if (r.reason === 'access-changed' || who?.reason === 'access-changed') {
-      lines.push('- Sign-in: your access to this workspace changed since this sign-in was made, so Blacktops refuses it. Sign in again: /bt sign-in.');
+    const refusedAs = signInRefusal(r.reason, who?.reason);
+    if (refusedAs && signedInLine >= 0) {
+      lines[signedInLine] = `- Signed in: refused — ${SIGN_IN_REFUSED_WORDS[refusedAs]}`;
+    } else if (refusedAs === 'access-changed') {
+      lines.push(`- Sign-in: ${SIGN_IN_REFUSED_WORDS['access-changed']}`);
     } else if (who?.ok && who.json?.more_access_available === true && view.signedIn && cfg.signedIn) {
       lines.push(MORE_ACCESS_LINE);
     }
@@ -450,6 +473,9 @@ export const COMMAND_HELP = [
   ['claims', 'Who holds which claim in this workspace (yours first), and who waits.'],
   ['run [<card id> | <run id>]', 'A card\'s runs and their state; offers to follow a run live until it ends.'],
   ['task [<card id>]', 'A card\'s Setup steps (refine, plan, criteria, ...) and its runs; offers to follow it live.'],
+  ['deploy', 'Deploy an app release to an environment: pick them here, then confirm on the page Blacktops opens in your browser.'],
+  ['rollback', 'Roll an app deployment back to an earlier release: pick it here, then confirm on the page Blacktops opens.'],
+  ['approve', 'Decide a review waiting on you (approve or deny): pick it here, then decide on the page Blacktops opens.'],
   ['help', 'This list, where this session stands, and the next step. Also what /bt alone shows.'],
 ];
 
@@ -496,7 +522,7 @@ export function help(args, deps = {}, before = null) {
 export const HOOK_DID_NOT_RUN =
   'Blacktops: the prompt hook did not run. The plugin could not read what you typed after /bt (hooks are turned off in ' +
   'Claude Code\'s settings, or Node.js 20 or later is missing). Claude can still do status, sign-in to renew, sign-out, help, ' +
-  'review, claims, run and task (without following live); on, off, back and join need the hooks.';
+  'review, claims, run and task (without following live), deploy, rollback and approve; on, off, back and join need the hooks.';
 
 /**
  * `run`: the command the person typed after /bt (or /blacktops), as the prompt hook recorded it in this session within
@@ -522,7 +548,8 @@ export async function run(args, deps = {}) {
     case 'off': return { out: onOff(sub, false, deps) };
     case 'back': return { out: await back(sub, deps) };
     case 'sign-out': return signOutCommand(sub, deps);
-    case 'review': case 'claims': case 'run': case 'task': return { out: agentCommand(sub, req, deps) };
+    case 'review': case 'claims': case 'run': case 'task':
+    case 'deploy': case 'rollback': case 'approve': return { out: agentCommand(sub, req, deps) };
     default: return { out: help(sub, deps) };
   }
 }
@@ -544,7 +571,83 @@ export function agentCommand(args, req, deps = {}) {
   if (!cfg.url) lines.push('The MCP address is not set, so the Blacktops tools cannot answer: run /bt help for the next step.');
   // Following live is the skill's fixed watch command; it holds no id (watch reads the one kept above).
   if (dir && args.session && target && (req.command === 'run' || req.command === 'task')) lines.push('To follow it live: the watch command, which the skill names.');
+  if (REQUEST_COMMANDS.includes(req.command)) lines.push('Nothing happens here: the agent prepares a request, then the open-request command, which the skill names, opens its page in Blacktops, where you confirm it yourself.');
   return say(lines);
+}
+
+/** The commands that prepare a request for an action the MCP channel does not do itself (deploy, rollback, approve). */
+export const REQUEST_COMMANDS = ['deploy', 'rollback', 'approve'];
+/** A request id in its exact format: the only thing from Blacktops' answer that goes into the address. */
+export const REQUEST_ID = /^req_[A-Za-z0-9_-]{1,80}$/;
+/** How long open-request trusts the id the hook kept: a request lasts 15 minutes. */
+export const REQUEST_KEEP_MS = 15 * 60 * 1000;
+
+/**
+ * Central's web origin for request pages: BLACKTOPS_WEB_URL when it is set (and a safe page address; set but unusable
+ * gives none), otherwise the one recorded with this machine's sign-in (the origin of the page the sign-in was confirmed
+ * on). Null when neither is known: then no address is guessed.
+ */
+export function requestWebOrigin(env, signIn) {
+  if (typeof env?.BLACKTOPS_WEB_URL === 'string' && env.BLACKTOPS_WEB_URL.trim() !== '') return webOriginOf(env.BLACKTOPS_WEB_URL.trim());
+  return typeof signIn?.webOrigin === 'string' ? webOriginOf(signIn.webOrigin) : null;
+}
+
+/**
+ * `open-request`: opens the page of the request this session just prepared (made for /bt deploy, rollback or approve),
+ * where the person confirms it in Blacktops. The command line holds nothing: the id is the one the PostToolUse hook on
+ * action_request_create kept in this session's state (`actionRequest`), used only when it has the exact request id format
+ * and was kept in the last 15 minutes. Blacktops is then asked about that id (`action_request_get` with it) and the page is
+ * opened only when the answer names the same id in state `waiting`. Never "the newest waiting request": a request made
+ * elsewhere is never opened. The address is built here, from Central's web origin and that id; an address in Blacktops'
+ * answer (`page_path` or any other) is never used. With no browser (BLACKTOPS_NO_BROWSER, CI, SSH, no display) or a failed
+ * launch, it prints the address. It prints only its own words, the id, the state word and the address it built.
+ */
+export async function openRequest(args, deps = {}) {
+  const env = envWith(args, deps.env);
+  const dir = store.dataDir(args.data, env);
+  if (!dir) return say(['Blacktops: the plugin data folder is not known, so no request can be opened. Run this through the /bt skill.']);
+  const kept = args.session ? store.readSession(dir, args.session)?.actionRequest : null;
+  const now = deps.now ? deps.now() : Date.now();
+  const keptAt = typeof kept?.at === 'string' ? Date.parse(kept.at) : NaN;
+  const wanted = typeof kept?.id === 'string' && REQUEST_ID.test(kept.id) && Number.isFinite(keptAt) && now - keptAt >= 0 && now - keptAt < REQUEST_KEEP_MS
+    ? kept.id : null;
+  if (!wanted) return say(['Blacktops: no request was prepared in this session in the last 15 minutes, so nothing was opened. Ask again: /bt deploy, /bt rollback or /bt approve.']);
+  let call = deps.call;
+  if (!call) {
+    await freshSignIn(dir, { fetchImpl: deps.fetchImpl }); // a sign-in near its end is refreshed first, as watch does
+    const secrets = store.readSecrets(dir);
+    const cfg = readConfig(env, secrets);
+    const helperParticipantId = helperParticipantOf(dir, args.session);
+    const headers = cfg.url && !cfg.problems.length ? credentialHeaders(env, secrets, cfg.url, args.session, { helperParticipantId }) : null;
+    if (!headers) return say(['Blacktops: no credential this command can use (a key kept in the plugin options is not visible to it), so no request page was opened. Sign in with /bt sign-in, then ask again.']);
+    call = (tool, a) => mcpCallTool({ url: cfg.url, headers, tool, args: a, fetchImpl: deps.fetchImpl, timeoutMs: 10000 });
+  }
+  const r = await call('action_request_get', { request_id: wanted });
+  if (!r.ok) {
+    if (r.code === 'not_found') return say([`Blacktops: request ${wanted} is not one of yours that Blacktops knows, so nothing was opened. Ask again: /bt deploy, /bt rollback or /bt approve.`]);
+    return say([`Blacktops: the request could not be read (${STATE_WORDS[r.reason] ?? r.reason ?? 'refused'}), so nothing was opened.`]);
+  }
+  const j = r.json ?? {};
+  const id = typeof j.request_id === 'string' && REQUEST_ID.test(j.request_id) && j.request_id === wanted ? j.request_id : null;
+  if (!id) return say(['Blacktops: the answer did not name the request this session prepared, so nothing was opened.']);
+  const state = typeof j.state === 'string' && /^[a-z]{1,20}$/.test(j.state) ? j.state : 'unknown';
+  if (state !== 'waiting') return say([`Blacktops: request ${id} is ${state}, not waiting, so nothing was opened. Ask again: /bt deploy, /bt rollback or /bt approve.`]);
+  const origin = requestWebOrigin(env, store.readSecrets(dir).signIn);
+  if (!origin) {
+    return say([
+      `Blacktops: request ${id} waits for you, but this machine does not know Blacktops' web address, so nothing was opened.`,
+      'Open Blacktops in your browser and find the request on its Requests page, or set BLACKTOPS_WEB_URL to Blacktops\' web address (signing in again with /bt sign-in also records it). The request lasts 15 minutes and works once.',
+    ]);
+  }
+  const address = new URL(`/requests/${id}`, `${origin}/`).href; // the origin is checked and the id is in its exact format
+  const blocked = browserProblem(env, deps.platform ?? process.platform);
+  const opened = blocked ? { opened: false } : openBrowser(address, { verificationUri: `${origin}/`, env, platform: deps.platform, spawnImpl: deps.spawnImpl ?? spawn });
+  return say([
+    opened.opened
+      ? `Blacktops: opened the page of request ${id} in your browser: ${address}`
+      : `Blacktops: open this page in your browser to confirm request ${id}: ${address}`,
+    'The page shows what will happen, read from Blacktops itself. Confirm it there if it is what you want; nothing happens until you do. The request lasts 15 minutes and works once.',
+  ]);
 }
 
 /** How long `watch` follows a card or a run, and how often it looks. Claude Code's monitor stops at 30 minutes. */
@@ -946,6 +1049,7 @@ async function main() {
     case 'status': out = await status(args); break;
     case 'help': out = help(args); break;
     case 'watch': await watch(args); return;
+    case 'open-request': out = await openRequest(args); break;
     case 'run': {
       const r = await run(args);
       process.stdout.write(r.out);
@@ -963,7 +1067,7 @@ async function main() {
       if (r.code) { process.stderr.write(failureReason(r.out, r.code)); process.exitCode = r.code; }
       return;
     }
-    default: out = say(['Usage: blacktops.mjs <run|sign-in [<workspace id>]|join|status|on|off|back|sign-out|help> --data <dir>. The session comes from Claude Code (CLAUDE_CODE_SESSION_ID).']);
+    default: out = say(['Usage: blacktops.mjs <run|watch|open-request|sign-in [<workspace id>]|join|status|on|off|back|sign-out|help> --data <dir>. The session comes from Claude Code (CLAUDE_CODE_SESSION_ID).']);
   }
   process.stdout.write(out);
 }
