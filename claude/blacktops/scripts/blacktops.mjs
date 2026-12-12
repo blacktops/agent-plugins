@@ -18,7 +18,7 @@ import { readConfig, apiBase, inboxUrl, signOutUrl, credentialHeaders, describeH
 import { deviceStart, devicePoll, nextInterval, inbox, signOutRemote, revokeWithRefreshToken, mcpCallTool, count, isoOrNull } from './lib/central.mjs';
 import { redact, STATE_WORDS, describeKinds, CODE_WARNING, renewedNotice, refusalNotice, MORE_ACCESS_LINE } from './lib/notices.mjs';
 import { join, registrationMatches } from './lib/join.mjs';
-import { claimListener, readListener, claimTurn, resetWakeCounters, backToWork, helperParticipantOf, SIGN_IN_REQUEST_MS, COMMANDS as PERSON_COMMANDS, CARD_ID, RUN_ID, CENTRAL_RUN_ID, ENV_TARGET, isRunTarget } from './lib/coordination.mjs';
+import { claimListener, readListener, claimTurn, resetWakeCounters, backToWork, helperParticipantOf, SIGN_IN_REQUEST_MS, COMMANDS as PERSON_COMMANDS, CARD_ID, RUN_ID, CENTRAL_RUN_ID, ENV_TARGET, APP_TARGET, isRunTarget } from './lib/coordination.mjs';
 import { credentialIdentity, speakingRegistration, perSessionMode } from './lib/config.mjs';
 import { isMain } from './lib/hook.mjs';
 import { freshSignIn, isPair, renewNow, withoutRenewalState, refreshBase } from './lib/refresh.mjs';
@@ -474,6 +474,9 @@ export const COMMAND_HELP = [
   ['env [<environment>]', 'The workspace\'s environments: who holds each, who waits and what is deployed. With a name or id, one environment, its queue, its pending approvals and its actions; you run an action on its page in Blacktops.'],
   ['run [<card id> | <run id>]', 'A run\'s steps as a checklist (sub-workflows nested) and what waits on you, with its page; offers to follow it live, a task-list item per step.'],
   ['task [<card id>]', 'A card\'s stage bar, its Accept view, its Setup steps and its runs; offers to follow it live.'],
+  ['apps', 'The workspace\'s apps: each one\'s deployments, where they run, their state and address, and the latest release.'],
+  ['app [<app>]', 'One app: its deployments with their state, address and recent history, and its recent releases.'],
+  ['build [<app>]', 'Build an app at a commit: shows what the build would do, asks which commit, then you start it on the app\'s page in Blacktops; /bt run follows it. A build never deploys.'],
   ['deploy', 'Deploy an app release to an environment: pick them here, then confirm on the page Blacktops opens in your browser.'],
   ['rollback', 'Roll an app deployment back to an earlier release: pick it here, then confirm on the page Blacktops opens.'],
   ['approve', 'Decide a review waiting on you (approve or deny): pick it here, then decide on the page Blacktops opens.'],
@@ -523,7 +526,7 @@ export function help(args, deps = {}, before = null) {
 export const HOOK_DID_NOT_RUN =
   'Blacktops: the prompt hook did not run. The plugin could not read what you typed after /bt (hooks are turned off in ' +
   'Claude Code\'s settings, or Node.js 20 or later is missing). Claude can still do status, sign-in to renew, sign-out, help, ' +
-  'review, claims, env, run and task (without following live), deploy, rollback and approve; on, off, back and join need the hooks.';
+  'review, claims, env, run and task (without following live), apps, app, build, deploy, rollback and approve; on, off, back and join need the hooks.';
 
 /**
  * `run`: the command the person typed after /bt (or /blacktops), as the prompt hook recorded it in this session within
@@ -538,8 +541,8 @@ export async function run(args, deps = {}) {
   const fresh = req && (Date.now() - Number(req.at) < SIGN_IN_REQUEST_MS);
   if (!fresh) return { out: help(args, deps, HOOK_DID_NOT_RUN) };
   if (req.problem === 'unknown') return { out: help(args, deps, 'Blacktops: that is not a Blacktops command, so nothing was run.') };
-  if (req.problem === 'extra') return { out: help(args, deps, 'Blacktops: too much after the command, so nothing was run. Only sign-in (a workspace id), run (a card or run id), task (a card id) and env (an environment) take one thing after it. For an environment whose name has spaces, run /bt env and pick it from the list.') };
-  if (req.problem === 'bad-id') return { out: help(args, deps, 'Blacktops: that is not a card id (ci_...), a card run id (bir_...), a run id (run-...) or an environment name or id (letters, digits, ".", "_" and "-"), so nothing was run. /bt task takes a card id only.') };
+  if (req.problem === 'extra') return { out: help(args, deps, 'Blacktops: too much after the command, so nothing was run. Only sign-in (a workspace id), run (a card or run id), task (a card id), env (an environment), app and build (an app) take one thing after it. For an environment or an app whose name has spaces, run /bt env or /bt apps and pick it from the list.') };
+  if (req.problem === 'bad-id') return { out: help(args, deps, 'Blacktops: that is not a card id (ci_...), a card run id (bir_...), a run id (run-...) or an environment name or id (or an app\'s: letters, digits, ".", "_" and "-"), so nothing was run. /bt task takes a card id only.') };
   const sub = { ...args, command: req.command };
   switch (PERSON_COMMANDS.includes(req.command) ? req.command : 'help') {
     case 'sign-in': return { out: await signIn(sub, deps) };
@@ -549,7 +552,7 @@ export async function run(args, deps = {}) {
     case 'off': return { out: onOff(sub, false, deps) };
     case 'back': return { out: await back(sub, deps) };
     case 'sign-out': return signOutCommand(sub, deps);
-    case 'review': case 'claims': case 'env': case 'run': case 'task':
+    case 'review': case 'claims': case 'env': case 'run': case 'task': case 'apps': case 'app': case 'build':
     case 'deploy': case 'rollback': case 'approve': return { out: agentCommand(sub, req, deps) };
     default: return { out: help(sub, deps) };
   }
@@ -563,8 +566,10 @@ export async function run(args, deps = {}) {
 export function agentCommand(args, req, deps = {}) {
   const env = envWith(args, deps.env);
   const dir = store.dataDir(args.data, env);
-  // The checked target: a card or run id for run and task, an environment name or id for env; never anything else.
-  const target = req.command === 'env' ? (ENV_TARGET.test(req.target ?? '') ? req.target : null) : (isRunTarget(req.target) ? req.target : null);
+  // The checked target: a card or run id for run and task, an environment name or id for env, an app for app and build; never anything else.
+  const target = req.command === 'env' ? (ENV_TARGET.test(req.target ?? '') ? req.target : null)
+    : (req.command === 'app' || req.command === 'build') ? (APP_TARGET.test(req.target ?? '') ? req.target : null)
+    : (isRunTarget(req.target) ? req.target : null);
   if (dir && args.session && target && (req.command === 'run' || req.command === 'task')) {
     store.updateSession(dir, args.session, (s) => ({ ...s, watchTarget: { id: target, at: Date.now() } }));
   }
@@ -575,6 +580,8 @@ export function agentCommand(args, req, deps = {}) {
   if (dir && args.session && target && (req.command === 'run' || req.command === 'task')) lines.push('To follow it live: the watch command, which the skill names.');
   if (REQUEST_COMMANDS.includes(req.command)) lines.push('Nothing happens here: the agent prepares a request, then the open-request command, which the skill names, opens its page in Blacktops, where you confirm it yourself.');
   if (req.command === 'env') lines.push('Reading only: an action runs when you start it on the environment\'s page in Blacktops, which the agent links.');
+  if (req.command === 'build') lines.push('Nothing builds here: you start the build on the app\'s page in Blacktops, which the agent links after you pick the commit. A build never deploys.');
+  if (req.command === 'apps' || req.command === 'app') lines.push('Reading only: deploy, roll back, start and stop are done on the app\'s page in Blacktops (or prepared with /bt deploy and /bt rollback).');
   return say(lines);
 }
 

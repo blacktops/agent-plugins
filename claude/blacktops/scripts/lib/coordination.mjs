@@ -134,7 +134,7 @@ function sameCredential(a, b) {
 }
 
 /** The commands `/bt <command>` (and `/blacktops <command>`) run. `help` is also what `/bt` alone runs. */
-export const COMMANDS = ['sign-in', 'join', 'status', 'on', 'off', 'back', 'sign-out', 'review', 'claims', 'env', 'run', 'task', 'deploy', 'rollback', 'approve', 'help'];
+export const COMMANDS = ['sign-in', 'join', 'status', 'on', 'off', 'back', 'sign-out', 'review', 'claims', 'env', 'run', 'task', 'apps', 'app', 'build', 'deploy', 'rollback', 'approve', 'help'];
 /** Other names a person may type for a command: login is sign-in, logout is sign-out. */
 export const ALIASES = { login: 'sign-in', logout: 'sign-out' };
 /** A card id, a card run id and a Blacktops run id, in their exact formats: the only things `/bt run` and `/bt task` take. */
@@ -150,8 +150,17 @@ export const isRunTarget = (v) => typeof v === 'string' && (CARD_ID.test(v) || R
  * the list `/bt env` shows instead.
  */
 export const ENV_TARGET = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
-/** What each command takes after its name: sign-in a workspace id, run a card or run id, task a card id, env an environment; nothing else. */
-const ARGUMENT = { 'sign-in': WORKSPACE_ID, run: { test: isRunTarget }, task: CARD_ID, env: ENV_TARGET };
+/**
+ * What /bt app and /bt build take: an app's id, slug or one-word name (`shop`, `happ_...`). The same characters as
+ * ENV_TARGET: letters, digits, `.`, `_` and `-`, at most 64, so it can never carry a shell character, a space or a path.
+ * An app whose name has spaces is picked from the list `/bt apps` shows instead.
+ */
+export const APP_TARGET = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+/**
+ * What each command takes after its name: sign-in a workspace id, run a card or run id, task a card id, env an environment,
+ * app and build an app; nothing else.
+ */
+const ARGUMENT = { 'sign-in': WORKSPACE_ID, run: { test: isRunTarget }, task: CARD_ID, env: ENV_TARGET, app: APP_TARGET, build: APP_TARGET };
 
 /**
  * UserPromptSubmit, for `/bt <command>` or `/blacktops <command>` (full forms `/blacktops:bt` and `/blacktops:blacktops`)

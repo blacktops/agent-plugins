@@ -138,11 +138,14 @@ have also uses `/bt`, the full form `/blacktops:bt <command>` always works.
 | `/bt env [<environment>]` | The workspace's environments: who holds each, who waits, and what is deployed there. With a name or id, one environment: its queue, its pending approvals, what is deployed and the actions you may run, with their last runs. You run an action on the environment's page in Blacktops, which Claude links; then `/bt run <run id>` follows it |
 | `/bt run [<card id> \| <run id>]` | A run's steps as a checklist, sub-workflows nested, and what waits on you with a link to the run's page. Takes a card id (its latest run), a card run id or a run id. Offers to follow it live in Claude's task list, one item per step, until it ends (up to 29 minutes) |
 | `/bt task [<card id>]` | A card's stage bar (Request, Refine, Plan, Run, Accept), its Accept view (each criterion's status), its Setup steps and its runs. Offers to follow it live |
+| `/bt apps` | The workspace's apps: where each one is deployed, its state and address, and its latest release |
+| `/bt app [<app>]` | One app (by name, slug or id): its deployments with their state, address and recent history, and its recent releases. Deploying and rolling back are done on the app's page, or with `/bt deploy` and `/bt rollback` |
+| `/bt build [<app>]` | Builds an app at a commit: shows what the build would do and asks which commit; you start it on the app's page in Blacktops, which Claude links, then `/bt run <run id>` follows it. A build never deploys |
 | `/bt help` (or `/bt`) | Lists the commands, says where this machine and session stand (from what is stored here, no network call) and gives the next step |
 
-`review`, `claims`, `env`, `run` and `task` are carried out by Claude with the Blacktops tools, so they need the tools
-connected and the access your plan and role give (reviews need your plan's grooming feature; `claims` and `env` need
-Channels). Taking a claim needs Contribute on the workspace, as in the web app. Following a run live looks at Blacktops
+`review`, `claims`, `env`, `run`, `task`, `apps`, `app` and `build` are carried out by Claude with the Blacktops tools, so they
+need the tools connected and the access your plan and role give (reviews need your plan's grooming feature; `claims` and
+`env` need Channels; `apps`, `app` and `build` need app hosting). Building needs Contribute on the workspace. Taking a claim needs Contribute on the workspace, as in the web app. Following a run live looks at Blacktops
 every 15 seconds and shows only states, counts and times.
 
 Coordination is off in a new session unless `BLACKTOPS_COORDINATION=on` is set. Signing in or joining turns it on for
@@ -245,6 +248,14 @@ claude plugin marketplace update blacktops
 ```
 
 or turn on auto-update for the `blacktops` marketplace in `/plugin`.
+
+#### What changed in 0.8.8
+
+- **New: `/bt apps`, `/bt app` and `/bt build`.** See the workspace's apps: where each is deployed, its state and
+  address, and its latest release. `/bt app <name>` shows one app's deployments, their recent history and its recent
+  releases. `/bt build <app>` shows what a build would do and asks which commit; you then start the build on the app's
+  page in Blacktops, which Claude links, and `/bt run <run id>` follows it. A build never deploys: deploy and roll back
+  on the app's page, or with `/bt deploy` and `/bt rollback`.
 
 #### What changed in 0.8.7
 
