@@ -477,6 +477,8 @@ export const COMMAND_HELP = [
   ['apps', 'The workspace\'s apps: each one\'s deployments, where they run, their state and address, and the latest release.'],
   ['app [<app>]', 'One app: its deployments with their state, address and recent history, and its recent releases.'],
   ['build [<app>]', 'Build an app at a commit: shows what the build would do, asks which commit, then you start it on the app\'s page in Blacktops; /bt run follows it. A build never deploys.'],
+  ['runners', 'The runners your workspace can use, by pool: which are up, their state, isolation and network sites.'],
+  ['usage', 'The workspace\'s metered cost this week: the total, each day and each kind (AI, cloud, custom), and the AI tokens.'],
   ['deploy', 'Deploy an app release to an environment: pick them here, then confirm on the page Blacktops opens in your browser.'],
   ['rollback', 'Roll an app deployment back to an earlier release: pick it here, then confirm on the page Blacktops opens.'],
   ['approve', 'Decide a review waiting on you (approve or deny): pick it here, then decide on the page Blacktops opens.'],
@@ -526,7 +528,7 @@ export function help(args, deps = {}, before = null) {
 export const HOOK_DID_NOT_RUN =
   'Blacktops: the prompt hook did not run. The plugin could not read what you typed after /bt (hooks are turned off in ' +
   'Claude Code\'s settings, or Node.js 20 or later is missing). Claude can still do status, sign-in to renew, sign-out, help, ' +
-  'review, claims, env, run and task (without following live), apps, app, build, deploy, rollback and approve; on, off, back and join need the hooks.';
+  'review, claims, env, run and task (without following live), apps, app, build, runners, usage, deploy, rollback and approve; on, off, back and join need the hooks.';
 
 /**
  * `run`: the command the person typed after /bt (or /blacktops), as the prompt hook recorded it in this session within
@@ -552,7 +554,7 @@ export async function run(args, deps = {}) {
     case 'off': return { out: onOff(sub, false, deps) };
     case 'back': return { out: await back(sub, deps) };
     case 'sign-out': return signOutCommand(sub, deps);
-    case 'review': case 'claims': case 'env': case 'run': case 'task': case 'apps': case 'app': case 'build':
+    case 'review': case 'claims': case 'env': case 'run': case 'task': case 'apps': case 'app': case 'build': case 'runners': case 'usage':
     case 'deploy': case 'rollback': case 'approve': return { out: agentCommand(sub, req, deps) };
     default: return { out: help(sub, deps) };
   }
@@ -581,6 +583,8 @@ export function agentCommand(args, req, deps = {}) {
   if (REQUEST_COMMANDS.includes(req.command)) lines.push('Nothing happens here: the agent prepares a request, then the open-request command, which the skill names, opens its page in Blacktops, where you confirm it yourself.');
   if (req.command === 'env') lines.push('Reading only: an action runs when you start it on the environment\'s page in Blacktops, which the agent links.');
   if (req.command === 'build') lines.push('Nothing builds here: you start the build on the app\'s page in Blacktops, which the agent links after you pick the commit. A build never deploys.');
+  if (req.command === 'runners') lines.push('Reading only: runners and pools are added, approved and managed in Settings, Runners & Pools in Blacktops, which the agent links.');
+  if (req.command === 'usage') lines.push('Reading only: the Usage page in Blacktops, which the agent links, breaks the cost down further.');
   if (req.command === 'apps' || req.command === 'app') lines.push('Reading only: deploy, roll back, start and stop are done on the app\'s page in Blacktops (or prepared with /bt deploy and /bt rollback).');
   return say(lines);
 }

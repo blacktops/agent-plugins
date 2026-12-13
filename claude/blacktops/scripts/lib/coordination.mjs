@@ -134,7 +134,7 @@ function sameCredential(a, b) {
 }
 
 /** The commands `/bt <command>` (and `/blacktops <command>`) run. `help` is also what `/bt` alone runs. */
-export const COMMANDS = ['sign-in', 'join', 'status', 'on', 'off', 'back', 'sign-out', 'review', 'claims', 'env', 'run', 'task', 'apps', 'app', 'build', 'deploy', 'rollback', 'approve', 'help'];
+export const COMMANDS = ['sign-in', 'join', 'status', 'on', 'off', 'back', 'sign-out', 'review', 'claims', 'env', 'run', 'task', 'apps', 'app', 'build', 'runners', 'usage', 'deploy', 'rollback', 'approve', 'help'];
 /** Other names a person may type for a command: login is sign-in, logout is sign-out. */
 export const ALIASES = { login: 'sign-in', logout: 'sign-out' };
 /** A card id, a card run id and a Blacktops run id, in their exact formats: the only things `/bt run` and `/bt task` take. */

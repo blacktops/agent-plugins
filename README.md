@@ -141,11 +141,14 @@ have also uses `/bt`, the full form `/blacktops:bt <command>` always works.
 | `/bt apps` | The workspace's apps: where each one is deployed, its state and address, and its latest release |
 | `/bt app [<app>]` | One app (by name, slug or id): its deployments with their state, address and recent history, and its recent releases. Deploying and rolling back are done on the app's page, or with `/bt deploy` and `/bt rollback` |
 | `/bt build [<app>]` | Builds an app at a commit: shows what the build would do and asks which commit; you start it on the app's page in Blacktops, which Claude links, then `/bt run <run id>` follows it. A build never deploys |
+| `/bt runners` | The runners your workspace can use, grouped by pool: which are up, their state, isolation tier and network sites |
+| `/bt usage` | The workspace's metered cost for the last 7 days: the total, the AI tokens, and the cost per kind and per day, with a link to the Usage page. Ask Claude for 30 days or this month for more |
 | `/bt help` (or `/bt`) | Lists the commands, says where this machine and session stand (from what is stored here, no network call) and gives the next step |
 
-`review`, `claims`, `env`, `run`, `task`, `apps`, `app` and `build` are carried out by Claude with the Blacktops tools, so they
-need the tools connected and the access your plan and role give (reviews need your plan's grooming feature; `claims` and
-`env` need Channels; `apps`, `app` and `build` need app hosting). Building needs Contribute on the workspace. Taking a claim needs Contribute on the workspace, as in the web app. Following a run live looks at Blacktops
+`review`, `claims`, `env`, `run`, `task`, `apps`, `app`, `build`, `runners` and `usage` are carried out by Claude with the Blacktops
+tools, so they need the tools connected and the access your plan and role give (reviews need your plan's grooming feature;
+`claims` and `env` need Channels; `apps`, `app` and `build` need app hosting; `runners` needs runner management and `usage`
+usage and billing, and both answer only when you are signed in with your own account). Building needs Contribute on the workspace. Taking a claim needs Contribute on the workspace, as in the web app. Following a run live looks at Blacktops
 every 15 seconds and shows only states, counts and times.
 
 Coordination is off in a new session unless `BLACKTOPS_COORDINATION=on` is set. Signing in or joining turns it on for
@@ -248,6 +251,13 @@ claude plugin marketplace update blacktops
 ```
 
 or turn on auto-update for the `blacktops` marketplace in `/plugin`.
+
+#### What changed in 0.8.9
+
+- **New: `/bt runners` and `/bt usage`.** `/bt runners` shows the runners your workspace can use, grouped by pool, with
+  which are up, their isolation and their network sites. `/bt usage` shows the workspace's metered cost for the last 7 days:
+  the total, the AI tokens, and the cost per kind and per day, with a link to the Usage page. Both only read; runners and
+  pools are managed in Settings, Runners & Pools in Blacktops.
 
 #### What changed in 0.8.8
 
