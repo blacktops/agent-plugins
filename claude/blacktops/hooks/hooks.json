@@ -96,6 +96,17 @@
             "timeout": 5
           }
         ]
+      },
+      {
+        "matcher": "mcp__plugin_blacktops_blacktops__app_build",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/request-made.mjs"],
+            "timeout": 5
+          }
+        ]
       }
     ],
     "SessionEnd": [

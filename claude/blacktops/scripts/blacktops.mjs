@@ -581,8 +581,8 @@ export function agentCommand(args, req, deps = {}) {
   // Following live is the skill's fixed watch command; it holds no id (watch reads the one kept above).
   if (dir && args.session && target && (req.command === 'run' || req.command === 'task')) lines.push('To follow it live: the watch command, which the skill names.');
   if (REQUEST_COMMANDS.includes(req.command)) lines.push('Nothing happens here: the agent prepares a request, then the open-request command, which the skill names, opens its page in Blacktops, where you confirm it yourself.');
-  if (req.command === 'env') lines.push('Reading only: an action runs when you start it on the environment\'s page in Blacktops, which the agent links.');
-  if (req.command === 'build') lines.push('Nothing builds here: you start the build on the app\'s page in Blacktops, which the agent links after you pick the commit. A build never deploys.');
+  if (req.command === 'env') lines.push('Nothing runs here: for an action you pick, the agent prepares a request, then the open-request command, which the skill names, opens its page in Blacktops, where you confirm it yourself.');
+  if (req.command === 'build') lines.push('Nothing builds here: after you pick the commit, the agent prepares the build, then the open-request command, which the skill names, opens its page in Blacktops, where you confirm it yourself. A build never deploys.');
   if (req.command === 'runners') lines.push('Reading only: runners and pools are added, approved and managed in Settings, Runners & Pools in Blacktops, which the agent links.');
   if (req.command === 'usage') lines.push('Reading only: the Usage page in Blacktops, which the agent links, breaks the cost down further.');
   if (req.command === 'apps' || req.command === 'app') lines.push('Reading only: deploy, roll back, start and stop are done on the app\'s page in Blacktops (or prepared with /bt deploy and /bt rollback).');

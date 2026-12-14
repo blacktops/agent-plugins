@@ -135,12 +135,12 @@ have also uses `/bt`, the full form `/blacktops:bt <command>` always works.
 | `/bt sign-out` (or `/bt logout`) | Stops every listener on the machine, ends the sign-in on the server, then deletes it here |
 | `/bt review` | Reviews code with your workspace's reviewers. Claude asks what to review (this branch's pull request, another one, your uncommitted changes, or this branch's commits) and which reviewers. A pull request can be reviewed on Blacktops, which posts the findings on it; local changes are reviewed here and nothing is posted |
 | `/bt claims` | Who holds which claim in the workspace (yours first), and who waits. Then, if you want, take a claim (Claude offers the workspace's environments and repositories and asks what you will do) or release one of yours, each after you confirm. A claim taken from here is advisory: it tells others you are working on it |
-| `/bt env [<environment>]` | The workspace's environments: who holds each, who waits, and what is deployed there. With a name or id, one environment: its queue, its pending approvals, what is deployed and the actions you may run, with their last runs. You run an action on the environment's page in Blacktops, which Claude links; then `/bt run <run id>` follows it |
+| `/bt env [<environment>]` | The workspace's environments: who holds each, who waits, and what is deployed there. With a name or id, one environment: its queue, its pending approvals, what is deployed and the actions you may run, with their last runs. Pick an action and Claude prepares its run; you confirm it with Run action on the page it opens in Blacktops; then `/bt run <run id>` follows it |
 | `/bt run [<card id> \| <run id>]` | A run's steps as a checklist, sub-workflows nested, and what waits on you with a link to the run's page. Takes a card id (its latest run), a card run id or a run id. Offers to follow it live in Claude's task list, one item per step, until it ends (up to 29 minutes) |
 | `/bt task [<card id>]` | A card's stage bar (Request, Refine, Plan, Run, Accept), its Accept view (each criterion's status), its Setup steps and its runs. Offers to follow it live |
 | `/bt apps` | The workspace's apps: where each one is deployed, its state and address, and its latest release |
 | `/bt app [<app>]` | One app (by name, slug or id): its deployments with their state, address and recent history, and its recent releases. Deploying and rolling back are done on the app's page, or with `/bt deploy` and `/bt rollback` |
-| `/bt build [<app>]` | Builds an app at a commit: shows what the build would do and asks which commit; you start it on the app's page in Blacktops, which Claude links, then `/bt run <run id>` follows it. A build never deploys |
+| `/bt build [<app>]` | Builds an app at a commit: shows what the build would do and asks which commit; Claude prepares the build and you confirm it with Build on the page it opens in Blacktops, then `/bt run <run id>` follows it. A build never deploys |
 | `/bt runners` | The runners your workspace can use, grouped by pool: which are up, their state, isolation tier and network sites |
 | `/bt usage` | The workspace's metered cost for the last 7 days: the total, the AI tokens, and the cost per kind and per day, with a link to the Usage page. Ask Claude for 30 days or this month for more |
 | `/bt help` (or `/bt`) | Lists the commands, says where this machine and session stand (from what is stored here, no network call) and gives the next step |
@@ -251,6 +251,19 @@ claude plugin marketplace update blacktops
 ```
 
 or turn on auto-update for the `blacktops` marketplace in `/plugin`.
+
+#### What changed in 0.8.11
+
+- **`/bt build` prepares the build for you.** After you pick the commit and say yes, Claude prepares the build and opens its
+  page in Blacktops. The page shows the app, the commit, the blueprint and the runners; nothing builds until you press Build
+  there. The request lasts 15 minutes and works once. A build never deploys; `/bt run <run id>` follows it.
+
+#### What changed in 0.8.10
+
+- **`/bt env` prepares an action's run for you.** Pick an action, give the values it asks for (never a secret), and Claude
+  prepares the run and opens its page in Blacktops. The page shows the environment, the action, the blueprint and version, the
+  claim the run will hold and your values; nothing runs until you press Run action there. The request lasts 15 minutes and
+  works once. `/bt run <run id>` then follows the run.
 
 #### What changed in 0.8.9
 
